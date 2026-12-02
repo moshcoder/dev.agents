@@ -95,6 +95,12 @@ export function openDb(file = process.env.DB_PATH || '/data/devagents.db') {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;');
   db.exec(SCHEMA);
+  // 0.1.1: publish attempts, so a failed publish is retried (3 tries, 10 min apart).
+  try {
+    db.exec('ALTER TABLE builds ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0');
+  } catch {
+    /* already there */
+  }
   return wrap(db);
 }
 
@@ -197,9 +203,13 @@ function wrap(db) {
     },
     buildForRun: (runId) => one('SELECT id, publish_status, site_id, hosting_url, publish_note FROM builds WHERE run_id = ?', runId),
     claimBuild() {
-      const b = one("SELECT id FROM builds WHERE publish_status = 'queued' OR (publish_status = 'publishing' AND claimed_at < ?) ORDER BY created_at LIMIT 1", now() - 30 * 60_000);
+      const b = one(
+        "SELECT id FROM builds WHERE attempts < 3 AND (publish_status = 'queued' OR (publish_status = 'publishing' AND claimed_at < ?) OR (publish_status = 'failed' AND claimed_at < ?)) ORDER BY created_at LIMIT 1",
+        now() - 30 * 60_000,
+        now() - 10 * 60_000,
+      );
       if (!b) return null;
-      run("UPDATE builds SET publish_status = 'publishing', claimed_at = ? WHERE id = ?", now(), b.id);
+      run("UPDATE builds SET publish_status = 'publishing', claimed_at = ?, attempts = attempts + 1 WHERE id = ?", now(), b.id);
       return this.build(b.id);
     },
     finishBuild: (id, { ok, siteId, url, note }) =>

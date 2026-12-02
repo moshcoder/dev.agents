@@ -21,6 +21,8 @@ const runner = createRunner({ db, ai, kek, library, hooks, publicUrl, env });
 const { app } = createApp({ db, auth, runner, library, hooks, publicUrl, kek, env });
 
 runner.recover();
+// Warm the NicheDB answers the pages ask for first (cold searches take 6-10 s).
+for (const q of ['code review', 'security audit', 'testing', 'frontend', 'devops']) library.search(q, { limit: 30 }).catch(() => {});
 startFooterRefresh();
 
 const port = Number(env.PORT) || 8080;

@@ -15,7 +15,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import readline from 'node:readline';
 
-const VERSION = '0.1.0';
+const VERSION = '0.1.1';
 const CONF_DIR = path.join(process.env.XDG_CONFIG_HOME || path.join(homedir(), '.config'), 'devagents');
 const CONF = path.join(CONF_DIR, 'config.json');
 
@@ -69,8 +69,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function follow(id, f) {
   let shown = 0;
+  let misses = 0;
   for (;;) {
-    const { run } = await api('GET', `/api/v1/runs/${id}`, undefined, f);
+    let run;
+    try {
+      ({ run } = await api('GET', `/api/v1/runs/${id}`, undefined, f));
+      misses = 0;
+    } catch (e) {
+      // The c0mpute gateway answers 502 for a minute around a redeploy: keep polling.
+      if (++misses > 20) throw e;
+      await sleep(5000);
+      continue;
+    }
     if (run.journal.length > shown) {
       process.stderr.write(run.journal.slice(shown));
       shown = run.journal.length;
