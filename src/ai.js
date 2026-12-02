@@ -50,7 +50,7 @@ export function stripThink(text) {
 
 export function createAi({ env = process.env, fetchImpl = fetch, router } = {}) {
   const origin = (env.C0MPUTE_ORIGIN || 'https://c0mpute.com').replace(/\/+$/, '');
-  const userModel = env.DEVAGENTS_C0MPUTE_MODEL || 'auto';
+  const userModel = env.DEVAGENTS_C0MPUTE_MODEL || 'auto:high'; // plain "auto" routed a fix to qwen2.5:0.5b
   const userTimeout = Number(env.DEVAGENTS_C0MPUTE_TIMEOUT_MS) || 150_000;
   const hasPaid = Boolean(env.ANTHROPIC_API_KEY) && !/^(0|off|false|no)$/i.test(env.AI_PAID_FALLBACK ?? '');
   const house =
