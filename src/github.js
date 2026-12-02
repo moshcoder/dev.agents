@@ -16,7 +16,15 @@ export function parseRepo(input) {
   return { owner: m[1], repo: m[2], full: `${m[1]}/${m[2]}` };
 }
 
-export const scrub = (text, token) => (token ? String(text).split(token).join('***') : String(text));
+// Credential shapes that must never reach a journal or an error a person reads
+// (a provider error once echoed the whole Authorization header back).
+const SECRET_SHAPES = /\b(?:ik_live_|ik_test_|ifc_|sk-ant-[a-z0-9]*-?|sk-(?:proj-)?|c0k_|c0s_|dak_|das_|dapub_|ghp_|gho_|ghs_|github_pat_|whsec_|cp_live_|xox[abp]-)[A-Za-z0-9_\-]{8,}/g;
+
+export const scrub = (text, token) => {
+  let s = String(text);
+  if (token) s = s.split(token).join('***');
+  return s.replace(SECRET_SHAPES, (m) => `${m.slice(0, 4)}***`);
+};
 
 function authArgs(token) {
   if (!token) return [];

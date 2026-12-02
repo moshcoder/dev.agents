@@ -100,6 +100,8 @@ export function createRunner({ db, ai, kek, library, hooks, publicUrl, env = pro
     pump,
     recover() {
       db.failInterrupted();
+      const cleaned = db.scrubRuns((s) => scrub(s));
+      if (cleaned) log(`redacted credentials in ${cleaned} stored run(s)`);
       // queued runs that needed a token lost it with the restart
       for (const id of db.queuedRuns()) {
         const r = db.run(id);

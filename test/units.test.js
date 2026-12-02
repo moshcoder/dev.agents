@@ -95,6 +95,8 @@ test('helpers', () => {
   assert.deepEqual(parseRepo('https://github.com/moshcoder/dev.agents'), { owner: 'moshcoder', repo: 'dev.agents', full: 'moshcoder/dev.agents' });
   assert.equal(parseRepo('../../etc'), null);
   assert.equal(scrub('push ghp_secret failed', 'ghp_secret'), 'push *** failed');
+  const leaked = scrub('c0mpute: Headers.append: "Bearer ik_live__9e2HbMmiUarAnu7Ykx7Ui" is invalid; sk-ant-api03-abcdefghijklmnop');
+  assert.ok(!leaked.includes('9e2HbMmi') && !leaked.includes('abcdefghijklmnop'), leaked);
   const kek = randomBytes(32);
   assert.equal(unwrapKey(kek, 'acct', wrapKey(kek, 'acct', 'c0k_abc')), 'c0k_abc');
   assert.equal(unwrapKey(kek, 'other', wrapKey(kek, 'acct', 'c0k_abc')), null);
