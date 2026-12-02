@@ -1,13 +1,16 @@
-# Build the dev.agents container image on GitHub Actions and push it to GHCR, so the
-# c0mpute Apps deploy only pulls a digest-pinned image (`c0mpute apps deploy --pull`)
-# and nothing is built on fleet boxes.
+# Build the dev.agents container image on GitHub Actions, so nothing is built on fleet
+# boxes. Two outputs:
+# - ghcr.io/moshcoder/dev.agents:<sha> (for `c0mpute apps deploy --pull` once the
+#   package is public),
+# - a docker-save tarball on the rolling GitHub release `image` (public download):
+#   deploy/deploy.sh fetches it, `docker load`s it and deploys with --image.
 name: image
 on:
   push:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
   packages: write
 jobs:
   image:
@@ -20,18 +23,31 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - id: build
-        uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v6
         with:
           context: .
-          push: true
+          load: true
           tags: |
             ghcr.io/moshcoder/dev.agents:${{ github.sha }}
             ghcr.io/moshcoder/dev.agents:latest
+            dev-agents:${{ github.sha }}
           labels: |
             org.opencontainers.image.source=https://github.com/moshcoder/dev.agents
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.licenses=MIT
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - run: echo "ghcr.io/moshcoder/dev.agents@${{ steps.build.outputs.digest }}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: push to GHCR
+        run: |
+          docker push ghcr.io/moshcoder/dev.agents:${{ github.sha }}
+          docker push ghcr.io/moshcoder/dev.agents:latest
+      - name: tarball on the rolling `image` release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          docker save dev-agents:${{ github.sha }} | gzip -6 > dev-agents-image.tar.gz
+          echo "${{ github.sha }}" > dev-agents-image.sha
+          sha256sum dev-agents-image.tar.gz | tee dev-agents-image.tar.gz.sha256
+          gh release view image >/dev/null 2>&1 || gh release create image --title "Container image (rolling)" --notes "docker-save tarball of the latest main, used by deploy/deploy.sh. Not a versioned release." --prerelease
+          gh release upload image dev-agents-image.tar.gz dev-agents-image.tar.gz.sha256 dev-agents-image.sha --clobber
+          ls -la dev-agents-image.tar.gz >> "$GITHUB_STEP_SUMMARY"
