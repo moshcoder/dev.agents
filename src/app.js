@@ -36,6 +36,14 @@ const ASSETS = {
 // site's cookies. localStorage throws there; give them an in-memory one instead.
 const STORAGE_SHIM = `<script>(()=>{try{window.localStorage.getItem('x')}catch(e){const m=new Map();const s={getItem:k=>m.has(String(k))?m.get(String(k)):null,setItem:(k,v)=>{m.set(String(k),String(v))},removeItem:k=>{m.delete(String(k))},clear:()=>m.clear(),key:i=>[...m.keys()][i]??null,get length(){return m.size}};try{Object.defineProperty(window,'localStorage',{value:s,configurable:true})}catch(_){}}})()</script>`;
 
+const hostOf = (u) => {
+  try {
+    return new URL(u).host;
+  } catch {
+    return '';
+  }
+};
+
 const safeEq = (a, b) => {
   const x = Buffer.from(String(a));
   const y = Buffer.from(String(b));
@@ -49,7 +57,9 @@ export function createHooks(db, publicUrl) {
 export function createApp({ db, auth, runner, library, hooks, publicUrl, kek, env = process.env, log = console.log }) {
   const app = new Hono();
   const assetCache = new Map();
-  const host = new URL(publicUrl).host;
+  // The pit.world relay maps Origin back to the Moshpit name (https://dev.agents),
+  // so both the relay host and the name count as this site.
+  const hosts = new Set([new URL(publicUrl).host, ...String(env.SITE_HOSTS || 'dev.agents').split(',').map((h) => h.trim()).filter(Boolean)]);
 
   const who = (c) => auth.accountFor(c.req.raw);
   const html = (c, body, status = 200) => c.html(body, status);
@@ -66,7 +76,7 @@ export function createApp({ db, auth, runner, library, hooks, publicUrl, kek, en
       if (!bearer) {
         const origin = c.req.header('origin');
         const site = c.req.header('sec-fetch-site');
-        const ok = (origin && new URL(origin).host === host) || site === 'same-origin' || (!origin && !site && env.NODE_ENV !== 'production');
+        const ok = (origin && hosts.has(hostOf(origin))) || site === 'same-origin' || (!origin && !site && env.NODE_ENV !== 'production');
         if (!ok && c.req.path !== '/auth/signout') return c.json({ error: 'cross-site request refused' }, 403);
       }
     }
