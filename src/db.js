@@ -180,6 +180,19 @@ function wrap(db) {
       run(`UPDATE runs SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`, ...vals, now(), id);
     },
     appendJournal: (id, line) => run("UPDATE runs SET journal = substr(journal || ?, -400000), updated_at = ? WHERE id = ?", line, now(), id),
+    /** Re-apply `clean` to every stored error and journal (credential redaction). Returns rows changed. */
+    scrubRuns(clean) {
+      let n = 0;
+      for (const r of all('SELECT id, error, journal FROM runs')) {
+        const error = r.error == null ? null : clean(r.error);
+        const journal = clean(r.journal);
+        if (error !== r.error || journal !== r.journal) {
+          run('UPDATE runs SET error = ?, journal = ? WHERE id = ?', error, journal, r.id);
+          n++;
+        }
+      }
+      return n;
+    },
     failInterrupted: () => run("UPDATE runs SET status = 'failed', error = 'the server restarted during this run; start it again (nothing was charged)', updated_at = ? WHERE status = 'running'", now()),
 
     // findings
