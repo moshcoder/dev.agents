@@ -79,14 +79,34 @@ export function createLibrary({ fetchImpl = fetch, root = ROOT } = {}) {
   const vendored = loadVendored(root);
   const cache = new Map(); // id -> item (from nichedb results), so load can find it
 
+  // NicheDB search answers in under a second when warm and takes 6-10 s cold, and
+  // the c0mpute gateway gives a request ~15 s. Keep answers for 6 h, serve a stale
+  // one when a fresh fetch times out.
+  const answers = new Map(); // `${collection}|${q}|${limit}` -> { at, items }
   async function nichedb(q, collection, limit) {
+    const key = `${collection}|${String(q).toLowerCase().trim()}|${limit}`;
+    const hit = answers.get(key);
+    if (hit && Date.now() - hit.at < 6 * 3600_000) return hit.items;
     const u = new URL(`${NICHEDB}/api/v1/search`);
     u.searchParams.set('q', q || collection);
     u.searchParams.set('collection', collection);
     u.searchParams.set('limit', String(limit));
-    const r = await fetchImpl(u, { signal: AbortSignal.timeout(8000), headers: { 'user-agent': 'dev.agents (+https://dev.agents.pit.world)' } });
-    if (!r.ok) throw new Error(`nichedb ${r.status}`);
+    let r;
+    try {
+      r = await fetchImpl(u, { signal: AbortSignal.timeout(11_000), headers: { 'user-agent': 'dev.agents (+https://dev.agents.pit.world)' } });
+      if (!r.ok) throw new Error(`nichedb ${r.status}`);
+    } catch (e) {
+      if (hit) return hit.items;
+      throw e;
+    }
     const d = await r.json();
+    const items = mapItems(d, collection);
+    if (answers.size > 2000) answers.clear();
+    answers.set(key, { at: Date.now(), items });
+    return items;
+  }
+
+  function mapItems(d, collection) {
     return (d.items ?? []).map((i) => {
       const item = {
         id: `nichedb:${i.id}`,
@@ -128,8 +148,9 @@ export function createLibrary({ fetchImpl = fetch, root = ROOT } = {}) {
           }
         }),
       );
-      remote.sort((a, b) => score(b, q) - score(a, q));
-      return { q, items: [...local, ...remote].slice(0, limit), errors };
+      // One ranking for both sources: title hits beat summary hits wherever they come from.
+      const items = [...local, ...remote].map((i, n) => ({ i, n, s: score(i, q) })).sort((a, b) => b.s - a.s || a.n - b.n).map(({ i }) => i);
+      return { q, items: items.slice(0, limit), errors };
     },
 
     /** The prompt text of one item. */
