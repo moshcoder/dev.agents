@@ -15,7 +15,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import readline from 'node:readline';
 
-const VERSION = '0.1.1';
+const VERSION = '0.1.2';
 const CONF_DIR = path.join(process.env.XDG_CONFIG_HOME || path.join(homedir(), '.config'), 'devagents');
 const CONF = path.join(CONF_DIR, 'config.json');
 
@@ -175,9 +175,12 @@ async function publisher(f) {
     }
     const name = `da-${b.id.replace(/^b_/, '').toLowerCase().replace(/[^a-z0-9-]/g, '-')}`.slice(0, 63);
     console.error(`publishing ${b.id} as ${name}`);
-    const r = await run(c0, ['hosting', 'publish', dir, '--name', name, '--wait-secs', String(f['wait-secs'] || 600)], { echo: true, env: process.env });
-    const site = r.out.match(/\b([0-9a-f]{20})\b/);
-    const ok = r.code === 0 && site;
+    const r = await run(c0, ['hosting', 'publish', dir, '--name', name, '--wait-secs', String(f['wait-secs'] || 600)], { echo: true, env: { ...process.env, RUST_LOG: 'warn', NO_COLOR: '1' } });
+    // Once c0mpute prints "published ... as site <id>" the site is served by every gateway;
+    // waiting for three network copies can time out (or be killed) without undoing that.
+    const site = r.out.match(/published \S+ .*?as site ([0-9a-f]{20})/);
+    const ok = Boolean(site);
+    r.out = r.out.replace(/\x1b\[[0-9;]*m/g, '');
     await call(`/api/internal/publish/${b.id}/result`, ok ? { ok: true, site_id: site[1], url: `${gateway}/s/${site[1]}/` } : { ok: false, note: r.out.split('\n').filter(Boolean).slice(-3).join(' | ').slice(0, 400) }).catch((e) => console.error(`report failed: ${e.message}`));
     console.error(ok ? `published ${b.id}: ${gateway}/s/${site[1]}/` : `publish of ${b.id} failed (exit ${r.code})`);
     if (f.once) return;
