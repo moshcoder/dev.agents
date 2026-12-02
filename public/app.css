@@ -1,0 +1,14 @@
+/* dev.agents: page-specific styling on top of @profullstack/css, using its tokens only. */
+:root { --pf-corner-shape: squircle; }
+.site-header { padding-block: 0.75rem; }
+.brand { font-weight: 700; text-decoration: none; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.hero h1 { font-size: clamp(2rem, 1.2rem + 3vw, 3.4rem); max-width: 22ch; }
+.lead { font-size: 1.15rem; max-width: 60ch; }
+.big { font-size: 2rem; font-weight: 700; }
+.journal, .prompt { white-space: pre-wrap; word-break: break-word; max-height: 32rem; overflow: auto; font-size: 0.85rem; }
+.preview { width: 100%; height: 28rem; border: 0; }
+.skip { position: absolute; left: -999px; }
+.skip:focus { left: 1rem; top: 1rem; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.site-footer { margin-block-start: 2rem; }
+table { width: 100%; }
