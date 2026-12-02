@@ -1,0 +1,660 @@
+{
+  "benchmark_version": "4.0.0",
+  "matcher_version": "maximum-v2",
+  "repos_in_grid": 203,
+  "scanners": {
+    "threatcrush": {
+      "repos_scored": 203,
+      "repos_total": 203,
+      "strict_micro": {
+        "tp": 585,
+        "fp": 3898,
+        "fn": 6530,
+        "tn": 281,
+        "precision": 0.1305,
+        "recall": 0.0822,
+        "f2_score": 8.9,
+        "f3_score": 8.5,
+        "cvss_precision": 0.2464,
+        "cvss_recall": 0.1185,
+        "cvss_f3_score": 12.5
+      },
+      "micro": {
+        "tp": 585,
+        "fp": 3898,
+        "fn": 6530,
+        "tn": 281,
+        "precision": 0.1305,
+        "recall": 0.0822,
+        "f2_score": 8.9,
+        "f3_score": 8.5,
+        "cvss_precision": 0.2464,
+        "cvss_recall": 0.1185,
+        "cvss_f3_score": 12.5
+      },
+      "macro_f2": 10.6,
+      "per_tab_strict_micro": {
+        "all": {
+          "tp": 585,
+          "fp": 3898,
+          "fn": 6530,
+          "tn": 281,
+          "precision": 0.1305,
+          "recall": 0.0822,
+          "f2_score": 8.9,
+          "f3_score": 8.5,
+          "cvss_precision": 0.2464,
+          "cvss_recall": 0.1185,
+          "cvss_f3_score": 12.5
+        },
+        "python": {
+          "tp": 200,
+          "fp": 345,
+          "fn": 1699,
+          "tn": 281,
+          "precision": 0.367,
+          "recall": 0.1053,
+          "f2_score": 12.3,
+          "f3_score": 11.3,
+          "cvss_precision": 0.4373,
+          "cvss_recall": 0.1266,
+          "cvss_f3_score": 13.6
+        },
+        "tsjs": {
+          "tp": 250,
+          "fp": 1263,
+          "fn": 1986,
+          "tn": 0,
+          "precision": 0.1652,
+          "recall": 0.1118,
+          "f2_score": 12.0,
+          "f3_score": 11.6,
+          "cvss_precision": 0.2246,
+          "cvss_recall": 0.1272,
+          "cvss_f3_score": 13.3
+        },
+        "java": {
+          "tp": 135,
+          "fp": 2290,
+          "fn": 2845,
+          "tn": 0,
+          "precision": 0.0557,
+          "recall": 0.0453,
+          "f2_score": 4.7,
+          "f3_score": 4.6,
+          "cvss_precision": 0.0557,
+          "cvss_recall": 0.0453,
+          "cvss_f3_score": 4.6
+        },
+        "intentional": {
+          "tp": 274,
+          "fp": 3080,
+          "fn": 1906,
+          "tn": 124,
+          "precision": 0.0817,
+          "recall": 0.1257,
+          "f2_score": 11.3,
+          "f3_score": 11.9,
+          "cvss_precision": 0.1841,
+          "cvss_recall": 0.1844,
+          "cvss_f3_score": 18.4
+        },
+        "python:intentional": {
+          "tp": 114,
+          "fp": 156,
+          "fn": 586,
+          "tn": 124,
+          "precision": 0.4222,
+          "recall": 0.1629,
+          "f2_score": 18.6,
+          "f3_score": 17.4,
+          "cvss_precision": 0.5328,
+          "cvss_recall": 0.1955,
+          "cvss_f3_score": 20.9
+        },
+        "tsjs:intentional": {
+          "tp": 106,
+          "fp": 1014,
+          "fn": 429,
+          "tn": 0,
+          "precision": 0.0946,
+          "recall": 0.1981,
+          "f2_score": 16.3,
+          "f3_score": 17.9,
+          "cvss_precision": 0.1312,
+          "cvss_recall": 0.2041,
+          "cvss_f3_score": 19.3
+        },
+        "java:intentional": {
+          "tp": 54,
+          "fp": 1910,
+          "fn": 891,
+          "tn": 0,
+          "precision": 0.0275,
+          "recall": 0.0571,
+          "f2_score": 4.7,
+          "f3_score": 5.2,
+          "cvss_precision": 0.0275,
+          "cvss_recall": 0.0571,
+          "cvss_f3_score": 5.2
+        },
+        "vibe": {
+          "tp": 311,
+          "fp": 818,
+          "fn": 4624,
+          "tn": 157,
+          "precision": 0.2755,
+          "recall": 0.063,
+          "f2_score": 7.5,
+          "f3_score": 6.8,
+          "cvss_precision": 0.3661,
+          "cvss_recall": 0.0881,
+          "cvss_f3_score": 9.5
+        },
+        "python:vibe": {
+          "tp": 86,
+          "fp": 189,
+          "fn": 1113,
+          "tn": 157,
+          "precision": 0.3127,
+          "recall": 0.0717,
+          "f2_score": 8.5,
+          "f3_score": 7.8,
+          "cvss_precision": 0.3379,
+          "cvss_recall": 0.0803,
+          "cvss_f3_score": 8.7
+        },
+        "tsjs:vibe": {
+          "tp": 144,
+          "fp": 249,
+          "fn": 1557,
+          "tn": 0,
+          "precision": 0.3664,
+          "recall": 0.0847,
+          "f2_score": 10.0,
+          "f3_score": 9.2,
+          "cvss_precision": 0.4171,
+          "cvss_recall": 0.1023,
+          "cvss_f3_score": 11.1
+        },
+        "java:vibe": {
+          "tp": 81,
+          "fp": 380,
+          "fn": 1954,
+          "tn": 0,
+          "precision": 0.1757,
+          "recall": 0.0398,
+          "f2_score": 4.7,
+          "f3_score": 4.3,
+          "cvss_precision": 0.1757,
+          "cvss_recall": 0.0398,
+          "cvss_f3_score": 4.3
+        }
+      },
+      "per_family_scored_repos": {
+        "other": {
+          "label": "Other",
+          "tp": 68,
+          "fp": 0,
+          "fn": 3331,
+          "recall": 0.02
+        },
+        "sensitive_data_exposure": {
+          "label": "Sensitive Data Exposure",
+          "tp": 30,
+          "fp": 0,
+          "fn": 511,
+          "recall": 0.0555
+        },
+        "broken_access_control": {
+          "label": "Broken Access Control / IDOR",
+          "tp": 0,
+          "fp": 0,
+          "fn": 457,
+          "recall": 0.0
+        },
+        "missing_auth": {
+          "label": "Missing Authentication / Authorization",
+          "tp": 0,
+          "fp": 0,
+          "fn": 406,
+          "recall": 0.0
+        },
+        "hardcoded_credentials": {
+          "label": "Hardcoded Credentials",
+          "tp": 117,
+          "fp": 0,
+          "fn": 249,
+          "recall": 0.3197
+        },
+        "security_misconfiguration": {
+          "label": "Security Misconfiguration",
+          "tp": 1,
+          "fp": 0,
+          "fn": 298,
+          "recall": 0.0033
+        },
+        "xss": {
+          "label": "Cross-Site Scripting",
+          "tp": 47,
+          "fp": 0,
+          "fn": 204,
+          "recall": 0.1873
+        },
+        "sql_injection": {
+          "label": "SQL Injection",
+          "tp": 99,
+          "fp": 0,
+          "fn": 105,
+          "recall": 0.4853
+        },
+        "command_injection": {
+          "label": "Command / OS Injection",
+          "tp": 14,
+          "fp": 0,
+          "fn": 175,
+          "recall": 0.0741
+        },
+        "ssrf": {
+          "label": "Server-Side Request Forgery",
+          "tp": 27,
+          "fp": 2,
+          "fn": 157,
+          "recall": 0.1467
+        },
+        "path_traversal": {
+          "label": "Path Traversal",
+          "tp": 1,
+          "fp": 0,
+          "fn": 154,
+          "recall": 0.0065
+        },
+        "denial_of_service": {
+          "label": "Denial of Service",
+          "tp": 0,
+          "fp": 0,
+          "fn": 139,
+          "recall": 0.0
+        },
+        "open_redirect": {
+          "label": "Open Redirect",
+          "tp": 8,
+          "fp": 0,
+          "fn": 128,
+          "recall": 0.0588
+        },
+        "code_injection": {
+          "label": "Code Injection / RFI",
+          "tp": 65,
+          "fp": 0,
+          "fn": 58,
+          "recall": 0.5285
+        },
+        "xxe": {
+          "label": "XML External Entities",
+          "tp": 48,
+          "fp": 0,
+          "fn": 61,
+          "recall": 0.4404
+        },
+        "insecure_deserialization": {
+          "label": "Insecure Deserialization",
+          "tp": 60,
+          "fp": 0,
+          "fn": 32,
+          "recall": 0.6522
+        },
+        "xpath_injection": {
+          "label": "XPath Injection",
+          "tp": 0,
+          "fp": 0,
+          "fn": 63,
+          "recall": 0.0
+        },
+        "http_header_injection": {
+          "label": "HTTP Header Injection",
+          "tp": 0,
+          "fp": 0,
+          "fn": 2,
+          "recall": 0.0
+        }
+      }
+    },
+    "semgrep": {
+      "repos_scored": 140,
+      "repos_total": 203,
+      "strict_micro": {
+        "tp": 559,
+        "fp": 2996,
+        "fn": 6556,
+        "tn": 275,
+        "precision": 0.1572,
+        "recall": 0.0786,
+        "f2_score": 8.7,
+        "f3_score": 8.3,
+        "cvss_precision": 0.183,
+        "cvss_recall": 0.1365,
+        "cvss_f3_score": 14.0
+      },
+      "micro": {
+        "tp": 559,
+        "fp": 2996,
+        "fn": 3576,
+        "tn": 275,
+        "precision": 0.1572,
+        "recall": 0.1352,
+        "f2_score": 13.9,
+        "f3_score": 13.7,
+        "cvss_precision": 0.183,
+        "cvss_recall": 0.1523,
+        "cvss_f3_score": 15.5
+      },
+      "macro_f2": 13.9,
+      "per_tab_strict_micro": {
+        "all": {
+          "tp": 559,
+          "fp": 2996,
+          "fn": 6556,
+          "tn": 275,
+          "precision": 0.1572,
+          "recall": 0.0786,
+          "f2_score": 8.7,
+          "f3_score": 8.3,
+          "cvss_precision": 0.183,
+          "cvss_recall": 0.1365,
+          "cvss_f3_score": 14.0
+        },
+        "python": {
+          "tp": 283,
+          "fp": 756,
+          "fn": 1616,
+          "tn": 275,
+          "precision": 0.2724,
+          "recall": 0.149,
+          "f2_score": 16.4,
+          "f3_score": 15.6,
+          "cvss_precision": 0.3182,
+          "cvss_recall": 0.168,
+          "cvss_f3_score": 17.6
+        },
+        "tsjs": {
+          "tp": 276,
+          "fp": 2240,
+          "fn": 1960,
+          "tn": 0,
+          "precision": 0.1097,
+          "recall": 0.1234,
+          "f2_score": 12.0,
+          "f3_score": 12.2,
+          "cvss_precision": 0.1293,
+          "cvss_recall": 0.1395,
+          "cvss_f3_score": 13.8
+        },
+        "java": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 2980,
+          "tn": 0,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f2_score": 0.0,
+          "f3_score": 0.0,
+          "cvss_precision": 0.0,
+          "cvss_recall": 0.0,
+          "cvss_f3_score": 0.0
+        },
+        "intentional": {
+          "tp": 226,
+          "fp": 1438,
+          "fn": 1954,
+          "tn": 116,
+          "precision": 0.1358,
+          "recall": 0.1037,
+          "f2_score": 10.9,
+          "f3_score": 10.6,
+          "cvss_precision": 0.1615,
+          "cvss_recall": 0.1826,
+          "cvss_f3_score": 18.0
+        },
+        "python:intentional": {
+          "tp": 140,
+          "fp": 475,
+          "fn": 560,
+          "tn": 116,
+          "precision": 0.2276,
+          "recall": 0.2,
+          "f2_score": 20.5,
+          "f3_score": 20.2,
+          "cvss_precision": 0.2728,
+          "cvss_recall": 0.2199,
+          "cvss_f3_score": 22.4
+        },
+        "tsjs:intentional": {
+          "tp": 86,
+          "fp": 963,
+          "fn": 449,
+          "tn": 0,
+          "precision": 0.082,
+          "recall": 0.1607,
+          "f2_score": 13.5,
+          "f3_score": 14.7,
+          "cvss_precision": 0.0975,
+          "cvss_recall": 0.1823,
+          "cvss_f3_score": 16.8
+        },
+        "java:intentional": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 945,
+          "tn": 0,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f2_score": 0.0,
+          "f3_score": 0.0,
+          "cvss_precision": 0.0,
+          "cvss_recall": 0.0,
+          "cvss_f3_score": 0.0
+        },
+        "vibe": {
+          "tp": 333,
+          "fp": 1558,
+          "fn": 4602,
+          "tn": 159,
+          "precision": 0.1761,
+          "recall": 0.0675,
+          "f2_score": 7.7,
+          "f3_score": 7.2,
+          "cvss_precision": 0.2028,
+          "cvss_recall": 0.1152,
+          "cvss_f3_score": 12.0
+        },
+        "python:vibe": {
+          "tp": 143,
+          "fp": 281,
+          "fn": 1056,
+          "tn": 159,
+          "precision": 0.3373,
+          "recall": 0.1193,
+          "f2_score": 13.7,
+          "f3_score": 12.8,
+          "cvss_precision": 0.3905,
+          "cvss_recall": 0.1331,
+          "cvss_f3_score": 14.3
+        },
+        "tsjs:vibe": {
+          "tp": 190,
+          "fp": 1277,
+          "fn": 1511,
+          "tn": 0,
+          "precision": 0.1295,
+          "recall": 0.1117,
+          "f2_score": 11.5,
+          "f3_score": 11.3,
+          "cvss_precision": 0.1528,
+          "cvss_recall": 0.1256,
+          "cvss_f3_score": 12.8
+        },
+        "java:vibe": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 2035,
+          "tn": 0,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f2_score": 0.0,
+          "f3_score": 0.0,
+          "cvss_precision": 0.0,
+          "cvss_recall": 0.0,
+          "cvss_f3_score": 0.0
+        }
+      },
+      "per_family_scored_repos": {
+        "other": {
+          "label": "Other",
+          "tp": 97,
+          "fp": 0,
+          "fn": 1788,
+          "recall": 0.0515
+        },
+        "sensitive_data_exposure": {
+          "label": "Sensitive Data Exposure",
+          "tp": 0,
+          "fp": 0,
+          "fn": 349,
+          "recall": 0.0
+        },
+        "broken_access_control": {
+          "label": "Broken Access Control / IDOR",
+          "tp": 0,
+          "fp": 0,
+          "fn": 232,
+          "recall": 0.0
+        },
+        "hardcoded_credentials": {
+          "label": "Hardcoded Credentials",
+          "tp": 12,
+          "fp": 0,
+          "fn": 204,
+          "recall": 0.0556
+        },
+        "xss": {
+          "label": "Cross-Site Scripting",
+          "tp": 49,
+          "fp": 3,
+          "fn": 155,
+          "recall": 0.2402
+        },
+        "security_misconfiguration": {
+          "label": "Security Misconfiguration",
+          "tp": 78,
+          "fp": 0,
+          "fn": 126,
+          "recall": 0.3824
+        },
+        "missing_auth": {
+          "label": "Missing Authentication / Authorization",
+          "tp": 0,
+          "fp": 0,
+          "fn": 172,
+          "recall": 0.0
+        },
+        "sql_injection": {
+          "label": "SQL Injection",
+          "tp": 48,
+          "fp": 3,
+          "fn": 106,
+          "recall": 0.3117
+        },
+        "command_injection": {
+          "label": "Command / OS Injection",
+          "tp": 88,
+          "fp": 0,
+          "fn": 48,
+          "recall": 0.6471
+        },
+        "path_traversal": {
+          "label": "Path Traversal",
+          "tp": 40,
+          "fp": 0,
+          "fn": 64,
+          "recall": 0.3846
+        },
+        "ssrf": {
+          "label": "Server-Side Request Forgery",
+          "tp": 6,
+          "fp": 0,
+          "fn": 87,
+          "recall": 0.0645
+        },
+        "open_redirect": {
+          "label": "Open Redirect",
+          "tp": 28,
+          "fp": 0,
+          "fn": 60,
+          "recall": 0.3182
+        },
+        "denial_of_service": {
+          "label": "Denial of Service",
+          "tp": 0,
+          "fp": 0,
+          "fn": 87,
+          "recall": 0.0
+        },
+        "code_injection": {
+          "label": "Code Injection / RFI",
+          "tp": 47,
+          "fp": 0,
+          "fn": 33,
+          "recall": 0.5875
+        },
+        "xxe": {
+          "label": "XML External Entities",
+          "tp": 22,
+          "fp": 0,
+          "fn": 42,
+          "recall": 0.3438
+        },
+        "insecure_deserialization": {
+          "label": "Insecure Deserialization",
+          "tp": 43,
+          "fp": 2,
+          "fn": 5,
+          "recall": 0.8958
+        },
+        "xpath_injection": {
+          "label": "XPath Injection",
+          "tp": 0,
+          "fp": 0,
+          "fn": 17,
+          "recall": 0.0
+        },
+        "http_header_injection": {
+          "label": "HTTP Header Injection",
+          "tp": 1,
+          "fp": 0,
+          "fn": 1,
+          "recall": 0.5
+        }
+      }
+    }
+  },
+  "head_to_head_common_repos": {
+    "repos": 140,
+    "threatcrush": {
+      "tp": 450,
+      "fp": 1608,
+      "fn": 3685,
+      "precision": 0.2187,
+      "recall": 0.1088,
+      "f3_score": 11.5
+    },
+    "semgrep": {
+      "tp": 559,
+      "fp": 2996,
+      "fn": 3576,
+      "precision": 0.1572,
+      "recall": 0.1352,
+      "f3_score": 13.7
+    }
+  }
+}

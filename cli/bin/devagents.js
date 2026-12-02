@@ -1,0 +1,277 @@
+#!/usr/bin/env node
+// devagents: the dev.agents CLI. Zero dependencies (Node >= 20).
+//   devagents login --token dak_...        save your API token
+//   devagents agents search <q> | load <id>
+//   devagents build "<prompt>" [--agent id] [--wait]
+//   devagents code <owner/repo> "<task>" [--github-token t] [--base b] [--agent id] [--wait]
+//   devagents secure <owner/repo> [--github-token t] [--max-fixes n] [--fix-severity high] [--wait]
+//   devagents runs | run <id> [--follow]
+//   devagents webhooks ls | add <url> [--events a,b] | rm <id> | test <id>
+//   devagents mcp                           stdio MCP server (bridges to the hosted one)
+//   devagents publisher                     publish queued builds to c0mpute hosting (node operators)
+import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { homedir } from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import readline from 'node:readline';
+
+const VERSION = '0.1.0';
+const CONF_DIR = path.join(process.env.XDG_CONFIG_HOME || path.join(homedir(), '.config'), 'devagents');
+const CONF = path.join(CONF_DIR, 'config.json');
+
+function parseArgs(argv) {
+  const pos = [];
+  const flags = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith('--')) {
+      const [k, v] = a.slice(2).split('=', 2);
+      if (v !== undefined) flags[k] = v;
+      else if (argv[i + 1] && !argv[i + 1].startsWith('--')) flags[k] = argv[++i];
+      else flags[k] = true;
+    } else pos.push(a);
+  }
+  return { pos, flags };
+}
+
+const config = () => {
+  try {
+    return JSON.parse(readFileSync(CONF, 'utf8'));
+  } catch {
+    return {};
+  }
+};
+const base = (f = {}) => String(f.url || process.env.DEVAGENTS_URL || config().url || 'https://dev.agents.pit.world').replace(/\/+$/, '');
+const token = () => process.env.DEVAGENTS_TOKEN || config().token || '';
+
+async function api(method, p, body, f = {}) {
+  const headers = { accept: 'application/json' };
+  if (token()) headers.authorization = `Bearer ${token()}`;
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  const res = await fetch(`${base(f)}${p}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await res.text();
+  let data;
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    data = { raw: text };
+  }
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+const out = (v) => console.log(typeof v === 'string' ? v : JSON.stringify(v, null, 2));
+const die = (m) => {
+  console.error(`devagents: ${m}`);
+  process.exit(1);
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function follow(id, f) {
+  let shown = 0;
+  for (;;) {
+    const { run } = await api('GET', `/api/v1/runs/${id}`, undefined, f);
+    if (run.journal.length > shown) {
+      process.stderr.write(run.journal.slice(shown));
+      shown = run.journal.length;
+    }
+    const hostingPending = run.output?.hosting && !['published', 'failed'].includes(run.output.hosting.status) && f['wait-hosting'];
+    if ((run.status === 'done' || run.status === 'failed') && !hostingPending) {
+      const o = run.output ? { ...run.output, diff: run.output.diff ? `(${run.output.diff.split('\n').length} lines)` : undefined } : null;
+      out({ id: run.id, status: run.status, error: run.error ?? undefined, output: o, url: run.url });
+      process.exit(run.status === 'done' ? 0 : 1);
+    }
+    await sleep(3000);
+  }
+}
+
+async function started(data, f) {
+  if (f.wait || f.follow) return follow(data.run.id, f);
+  out(data.run);
+}
+
+async function mcpBridge(f) {
+  // Newline-delimited JSON-RPC on stdio <-> streamable HTTP (JSON responses) at /mcp.
+  const rl = readline.createInterface({ input: process.stdin });
+  for await (const line of rl) {
+    if (!line.trim()) continue;
+    let msg;
+    try {
+      msg = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    try {
+      const headers = { 'content-type': 'application/json', accept: 'application/json, text/event-stream' };
+      if (token()) headers.authorization = `Bearer ${token()}`;
+      const res = await fetch(`${base(f)}/mcp`, { method: 'POST', headers, body: JSON.stringify(msg) });
+      const text = await res.text();
+      if (text.trim() && msg.id !== undefined) process.stdout.write(`${text.trim()}\n`);
+    } catch (e) {
+      if (msg.id !== undefined) process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: e.message } })}\n`);
+    }
+  }
+}
+
+function run(cmd, args, opts = {}) {
+  return new Promise((resolve) => {
+    const p = spawn(cmd, args, { ...opts, stdio: ['ignore', 'pipe', 'pipe'] });
+    let all = '';
+    p.stdout.on('data', (d) => (all += d));
+    p.stderr.on('data', (d) => {
+      all += d;
+      if (opts.echo) process.stderr.write(d);
+    });
+    p.on('close', (code) => resolve({ code, out: all }));
+    p.on('error', (e) => resolve({ code: -1, out: String(e) }));
+  });
+}
+
+async function publisher(f) {
+  // For a node operator: claims builds from dev.agents and publishes each one with
+  // `c0mpute hosting publish`, then reports the site id and URL back.
+  const pubToken = process.env.DEVAGENTS_PUBLISHER_TOKEN || die('set DEVAGENTS_PUBLISHER_TOKEN');
+  const gateway = String(f.gateway || process.env.C0MPUTE_GATEWAY || 'https://gateway.c0mpute.com').replace(/\/+$/, '');
+  const c0 = f.c0mpute || process.env.C0MPUTE_BIN || 'c0mpute';
+  const root = f.dir || path.join(process.env.XDG_DATA_HOME || path.join(homedir(), '.local', 'share'), 'devagents-publisher');
+  mkdirSync(root, { recursive: true });
+  const call = async (p, body) => {
+    const res = await fetch(`${base(f)}${p}`, { method: 'POST', headers: { authorization: `Bearer ${pubToken}`, 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) });
+    if (res.status === 204) return null;
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  };
+  console.error(`devagents publisher: ${base(f)} -> ${c0} hosting publish (gateway ${gateway})`);
+  for (;;) {
+    let claim = null;
+    try {
+      claim = await call('/api/internal/publish/claim');
+    } catch (e) {
+      console.error(`claim failed: ${e.message}`);
+    }
+    if (!claim?.build) {
+      if (f.once) return;
+      await sleep(Number(f.interval || 15) * 1000);
+      continue;
+    }
+    const b = claim.build;
+    const dir = path.join(root, b.id);
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    for (const [name, body] of Object.entries(b.files)) {
+      if (name.includes('..') || name.startsWith('/')) continue;
+      mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+      writeFileSync(path.join(dir, name), body);
+    }
+    const name = `da-${b.id.replace(/^b_/, '').toLowerCase().replace(/[^a-z0-9-]/g, '-')}`.slice(0, 63);
+    console.error(`publishing ${b.id} as ${name}`);
+    const r = await run(c0, ['hosting', 'publish', dir, '--name', name, '--wait-secs', String(f['wait-secs'] || 600)], { echo: true, env: process.env });
+    const site = r.out.match(/\b([0-9a-f]{20})\b/);
+    const ok = r.code === 0 && site;
+    await call(`/api/internal/publish/${b.id}/result`, ok ? { ok: true, site_id: site[1], url: `${gateway}/s/${site[1]}/` } : { ok: false, note: r.out.split('\n').filter(Boolean).slice(-3).join(' | ').slice(0, 400) }).catch((e) => console.error(`report failed: ${e.message}`));
+    console.error(ok ? `published ${b.id}: ${gateway}/s/${site[1]}/` : `publish of ${b.id} failed (exit ${r.code})`);
+    if (f.once) return;
+  }
+}
+
+const HELP = `devagents ${VERSION}: dev.agents from the terminal (https://dev.agents.pit.world)
+
+  login --token dak_...            save your API token (create one at /account)
+  whoami                           account, c0mpute balance, free runs left
+  agents search <query> [--kind agent|skill|command] [--limit n]
+  agents load <id>                 print an agent's or skill's instructions
+  build "<prompt>" [--agent id] [--wait]
+  code <owner/repo> "<task>" [--github-token t] [--base branch] [--agent id] [--wait]
+  secure <owner/repo> [--github-token t] [--max-fixes n] [--fix-severity critical|high|medium] [--wait]
+  runs                             your recent runs
+  run <id> [--follow]              one run (follow streams its transcript)
+  webhooks ls | add <url> [--events run.completed,pr.opened,finding.created] | rm <id> | test <id>
+  mcp                              stdio MCP server (Claude Code, Cursor, moshcode)
+  publisher [--once]               node operators: publish queued builds to c0mpute hosting
+
+Env: DEVAGENTS_TOKEN, DEVAGENTS_URL, GITHUB_TOKEN (used for code/secure when --github-token is not given).`;
+
+const { pos, flags } = parseArgs(process.argv.slice(2));
+const [cmd, ...rest] = pos;
+const gh = () => flags['github-token'] || process.env.GITHUB_TOKEN || undefined;
+
+try {
+  switch (cmd) {
+    case 'login': {
+      const t = flags.token || rest[0];
+      if (!t || !String(t).startsWith('dak_')) die('usage: devagents login --token dak_... (create one at https://dev.agents.pit.world/account)');
+      mkdirSync(CONF_DIR, { recursive: true, mode: 0o700 });
+      writeFileSync(CONF, JSON.stringify({ ...config(), token: t, ...(flags.url ? { url: flags.url } : {}) }, null, 2), { mode: 0o600 });
+      const me = await api('GET', '/api/v1/me', undefined, flags);
+      out(`signed in as ${me.name}`);
+      break;
+    }
+    case 'whoami':
+      out(await api('GET', '/api/v1/me', undefined, flags));
+      break;
+    case 'agents': {
+      const [sub, ...q] = rest;
+      if (sub === 'search' || sub === 'find') {
+        const u = new URLSearchParams({ q: q.join(' '), kind: flags.kind || 'all', limit: String(flags.limit || 15) });
+        const d = await api('GET', `/api/v1/agents?${u}`, undefined, flags);
+        if (flags.json) out(d);
+        else for (const i of d.items) console.log(`${i.id.padEnd(28)} ${i.kind.padEnd(8)} ${i.title}\n${''.padEnd(38)}${String(i.summary).replace(/\s+/g, ' ').slice(0, 110)}`);
+      } else if (sub === 'load' || sub === 'show') {
+        const d = await api('GET', `/api/v1/agents/${encodeURIComponent(q[0] || die('usage: devagents agents load <id>'))}`, undefined, flags);
+        if (flags.json) out(d);
+        else console.log(d.body ?? d.note ?? '');
+      } else die('usage: devagents agents search <query> | load <id>');
+      break;
+    }
+    case 'build':
+      await started(await api('POST', '/api/v1/build', { prompt: rest.join(' ') || die('usage: devagents build "<prompt>"'), agent: flags.agent }, flags), flags);
+      break;
+    case 'code': {
+      const [repo, ...task] = rest;
+      if (!repo || !task.length) die('usage: devagents code <owner/repo> "<task>"');
+      await started(await api('POST', '/api/v1/code', { repo, task: task.join(' '), token: gh(), base: flags.base, agent: flags.agent }, flags), flags);
+      break;
+    }
+    case 'secure': {
+      const [repo] = rest;
+      if (!repo) die('usage: devagents secure <owner/repo>');
+      await started(await api('POST', '/api/v1/secure', { repo, token: gh(), max_fixes: flags['max-fixes'] != null ? Number(flags['max-fixes']) : undefined, fix_severity: flags['fix-severity'] }, flags), flags);
+      break;
+    }
+    case 'runs': {
+      const d = await api('GET', '/api/v1/runs', undefined, flags);
+      if (flags.json) out(d);
+      else for (const r of d.runs) console.log(`${r.id}  ${r.kind.padEnd(6)} ${r.status.padEnd(7)} ${new Date(r.created_at).toISOString().slice(0, 16)}  ${r.title}`);
+      break;
+    }
+    case 'run':
+      if (flags.follow) await follow(rest[0], flags);
+      else out((await api('GET', `/api/v1/runs/${rest[0] || die('usage: devagents run <id>')}`, undefined, flags)).run);
+      break;
+    case 'webhooks': {
+      const [sub, arg] = rest;
+      if (!sub || sub === 'ls') out(await api('GET', '/api/v1/webhooks', undefined, flags));
+      else if (sub === 'add') out(await api('POST', '/api/v1/webhooks', { url: arg, events: flags.events ? String(flags.events).split(',') : undefined }, flags));
+      else if (sub === 'rm') out(await api('DELETE', `/api/v1/webhooks/${arg}`, undefined, flags));
+      else if (sub === 'test') out(await api('POST', `/api/v1/webhooks/${arg}/test`, {}, flags));
+      else die('usage: devagents webhooks ls | add <url> | rm <id> | test <id>');
+      break;
+    }
+    case 'mcp':
+      await mcpBridge(flags);
+      break;
+    case 'publisher':
+      await publisher(flags);
+      break;
+    case 'version':
+    case '--version':
+    case '-v':
+      out(VERSION);
+      break;
+    default:
+      if (flags.version) out(VERSION);
+      else out(HELP);
+  }
+} catch (e) {
+  die(e.message);
+}

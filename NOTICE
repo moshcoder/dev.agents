@@ -1,0 +1,23 @@
+dev.agents
+Copyright (c) 2026 Profullstack, Inc. Licensed under the MIT License (see LICENSE).
+
+This product includes third-party material:
+
+1. kolega-skills
+   https://github.com/kolega-ai/kolega-skills (commit 0d8188f00af97c4f98c58dc2ebe090099481e216)
+   Copyright Kolega Labs. Licensed under the Apache License, Version 2.0.
+   The full license text is in library/kolega-skills/LICENSE.
+   Vendored: the SKILL.md file of each skill (deep-research, docx, humanizer, pdf, pptx,
+   review, skill-authoring, xlsx), unmodified. Their scripts/, references/ and assets/
+   folders are not included; each item links to its full folder upstream.
+
+2. RealVuln benchmark (used, not vendored)
+   https://github.com/kolega-ai/Real-Vuln-Benchmark, Apache License 2.0.
+   bench/realvuln.sh clones it at run time to score our scanner. The summary files in
+   bench/ are our own results produced with its scorer.
+
+dev.agents is an independent implementation. It contains no code from kolega-code,
+kolega-scan or any other Kolega product, and it is not affiliated with Kolega Labs.
+
+Agents and skills listed from NicheDB (https://nichedb.dev) are fetched from their
+public source repositories when loaded and keep their own licenses.
