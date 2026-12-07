@@ -231,5 +231,6 @@ test('setup: the manifest flow creates the App client once, wrapped at rest, for
   // set up once: the link is dead afterwards, and the client can be read back only with the token
   assert.match(await (await app.request(`/setup/github?t=${github.setupToken()}`)).text(), /already set up/);
   assert.equal((await app.request('/api/internal/github-app')).status, 401);
-  assert.deepEqual(await (await app.request('/api/internal/github-app', { headers: { authorization: `Bearer ${github.setupToken()}` } })).json(), { client_id: 'Iv23made', client_secret: 'made-secret', slug: 'dev-agents-pit-world', source: 'setup' });
+  assert.equal((await app.request('/api/internal/github-app', { headers: { authorization: `Bearer ${github.setupToken()}` } })).status, 401, 'the token in the setup link cannot read the secret');
+  assert.deepEqual(await (await app.request('/api/internal/github-app', { headers: { authorization: `Bearer ${github.exportToken()}` } })).json(), { client_id: 'Iv23made', client_secret: 'made-secret', slug: 'dev-agents-pit-world', source: 'setup' });
 });

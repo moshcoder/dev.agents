@@ -220,7 +220,7 @@ export function createApp({ db, auth, github, runner, library, hooks, publicUrl,
   });
   app.get('/api/internal/github-app', (c) => {
     const m = (c.req.header('authorization') || '').match(/^Bearer\s+(\S+)$/);
-    if (!github?.setupOk(m?.[1])) return c.json({ error: 'unauthorized' }, 401);
+    if (!github?.exportOk(m?.[1])) return c.json({ error: 'unauthorized' }, 401);
     const out = github.exportClient();
     c.header('cache-control', 'no-store');
     return out ? c.json(out) : c.json({ error: 'not set up' }, 404);
