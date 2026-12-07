@@ -21,19 +21,19 @@ export function kekFrom(env = process.env) {
   return k && k.length === 32 ? k : null;
 }
 
-export function wrapKey(kek, accountId, key) {
+export function wrapKey(kek, accountId, key, purpose = 'c0mpute-key') {
   const iv = randomBytes(12);
   const c = createCipheriv('aes-256-gcm', kek, iv);
-  c.setAAD(Buffer.from(`dev.agents-c0mpute-key:${accountId}`));
+  c.setAAD(Buffer.from(`dev.agents-${purpose}:${accountId}`));
   return Buffer.concat([iv, c.update(key, 'utf8'), c.final(), c.getAuthTag()]).toString('base64');
 }
 
-export function unwrapKey(kek, accountId, wrapped) {
+export function unwrapKey(kek, accountId, wrapped, purpose = 'c0mpute-key') {
   if (!kek || !wrapped) return null;
   try {
     const b = Buffer.from(wrapped, 'base64');
     const d = createDecipheriv('aes-256-gcm', kek, b.subarray(0, 12));
-    d.setAAD(Buffer.from(`dev.agents-c0mpute-key:${accountId}`));
+    d.setAAD(Buffer.from(`dev.agents-${purpose}:${accountId}`));
     d.setAuthTag(b.subarray(b.length - 16));
     return Buffer.concat([d.update(b.subarray(12, b.length - 16)), d.final()]).toString('utf8');
   } catch {

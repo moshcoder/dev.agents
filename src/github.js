@@ -18,7 +18,7 @@ export function parseRepo(input) {
 
 // Credential shapes that must never reach a journal or an error a person reads
 // (a provider error once echoed the whole Authorization header back).
-const SECRET_SHAPES = /\b(?:ik_live_|ik_test_|ifc_|sk-ant-[a-z0-9]*-?|sk-(?:proj-)?|c0k_|c0s_|dak_|das_|dapub_|ghp_|gho_|ghs_|github_pat_|whsec_|cp_live_|xox[abp]-)[A-Za-z0-9_\-]{8,}/g;
+const SECRET_SHAPES = /\b(?:ik_live_|ik_test_|ifc_|sk-ant-[a-z0-9]*-?|sk-(?:proj-)?|c0k_|c0s_|dak_|das_|dapub_|ghp_|gho_|ghu_|ghs_|ghr_|github_pat_|whsec_|cp_live_|xox[abp]-)[A-Za-z0-9_\-]{8,}/g;
 
 export const scrub = (text, token) => {
   let s = String(text);
@@ -68,7 +68,16 @@ export async function cloneRepo(repo, { token, ref } = {}) {
   mkdirSync(WORK, { recursive: true });
   const dir = await mkdtemp(path.join(WORK, 'run-'));
   const url = `https://github.com/${repo.full}.git`;
-  await git(['clone', '--depth', '20', ...(ref ? ['--branch', ref] : []), url, dir], { token, timeoutMs: 180_000 });
+  const args = ['clone', '--depth', '20', ...(ref ? ['--branch', ref] : []), url, dir];
+  try {
+    await git(args, { token, timeoutMs: 180_000 });
+  } catch (e) {
+    // A connection that does not cover this repo can still read it when it is public.
+    if (!token) throw e;
+    await rm(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    await git(args, { timeoutMs: 180_000 });
+  }
   const base = (await git(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: dir })).trim();
   const removed = await dropSymlinks(dir);
   return { dir, base, removedSymlinks: removed, cleanup: () => rm(dir, { recursive: true, force: true }) };

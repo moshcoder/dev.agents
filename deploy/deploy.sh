@@ -13,7 +13,8 @@
 # Secrets come from the logicsrc vault profullstack/dev-agents--prod and are sealed
 # to each holder. Set them by app NAME (secrets set under the app id are never sealed):
 #   c0mpute apps secrets set dev-agents ANTHROPIC_API_KEY=... C0MPUTE_API_KEY=... \
-#     DEVAGENTS_KEK=... PUBLISHER_TOKEN=... C0MPUTE_OAUTH_CLIENT_ID=... COINPAY_WEBHOOK_SECRET=...
+#     DEVAGENTS_KEK=... PUBLISHER_TOKEN=... C0MPUTE_OAUTH_CLIENT_ID=... COINPAY_WEBHOOK_SECRET=... \
+#     GITHUB_CLIENT_ID=... GITHUB_CLIENT_SECRET=... GITHUB_APP_SLUG=...
 set -eu
 cd "$(dirname "$0")/.."
 

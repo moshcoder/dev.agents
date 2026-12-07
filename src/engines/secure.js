@@ -207,7 +207,7 @@ export async function runSecure({ run, ai, db, journal, emit }) {
         });
         journal(`opened ${pr.url}`);
         await emit('pr.opened', { run: run.id, repo: repo.full, url: pr.url, number: pr.number, branch });
-      } else if (!token) journal('no GitHub token: findings and patch only, no pull request');
+      } else if (!token) journal('GitHub is not connected: findings and patch only, no pull request (connect it on the Account page or with `devagents connect github`)');
     }
     return {
       repo: repo.full,

@@ -8,8 +8,9 @@ devagents login --token dak_...          # create a token at https://dev.agents.
 devagents agents search "security audit"
 devagents agents load kolega-skills:review
 devagents build "a markdown note taker" --wait
-devagents code owner/repo "add a /health endpoint" --github-token $GITHUB_TOKEN --wait
-devagents secure owner/repo --github-token $GITHUB_TOKEN --wait
+devagents connect github    # OAuth + PKCE in your browser, once; no pasted tokens
+devagents code owner/repo "add a /health endpoint" --wait
+devagents secure owner/repo --wait
 devagents runs
 devagents mcp                            # stdio MCP server for Claude Code, Cursor, moshcode
 ```

@@ -17,7 +17,7 @@ Sign-in is c0mpute.com OAuth 2.1 (PKCE, public client) with scope `inference`, b
 
 ## Safety
 
-- GitHub tokens are used for one run, held in memory, never stored or written to `.git/config`, and scrubbed from journals.
+- GitHub is connected with OAuth (authorization code + PKCE, from the web or `devagents connect github`) through a GitHub App: only the repositories the person installs it on, 8 hour user tokens with rotating refresh tokens, both stored AES-256-GCM wrapped. Nobody pastes a token. Tokens are never written to `.git/config` and are scrubbed from journals.
 - Agents get no shell. Every path a tool call names must stay inside the checkout (no `..`, absolute paths, `~`, `.git`); symlinks are removed after cloning. Violations are rewritten into an unknown tool so the loop continues.
 - dev.agents never executes repository code (no test runs in the service). Verification is a re-scan, `node --check` and a reviewer model; the pull request runs the repo's own CI.
 - Built apps are served under `/p/<id>/` with a CSP `sandbox` (opaque origin), so they cannot read this site's cookies.
@@ -34,7 +34,7 @@ DB_PATH=./data/devagents.db WORK_DIR=./work PUBLIC_URL=http://localhost:8080 npm
 npm test
 ```
 
-Env: `DEVAGENTS_KEK` (32 bytes base64, wraps c0mpute keys at rest), `C0MPUTE_OAUTH_CLIENT_ID`, `C0MPUTE_API_KEY` (house Infernet key), `ANTHROPIC_API_KEY`, `PUBLISHER_TOKEN`, `COINPAY_WEBHOOK_SECRET`, `FREE_RUNS_PER_DAY`, `RUN_CONCURRENCY`. Production values live in the logicsrc vault `profullstack/dev-agents--prod`.
+Env: `DEVAGENTS_KEK` (32 bytes base64, wraps c0mpute keys at rest), `C0MPUTE_OAUTH_CLIENT_ID`, `GITHUB_CLIENT_ID` + `GITHUB_CLIENT_SECRET` + `GITHUB_APP_SLUG` (the GitHub App behind Connect GitHub: callback `/api/v1/github/oauth/callback`, permissions Contents + Pull requests write, expiring user tokens on), `C0MPUTE_API_KEY` (house Infernet key), `ANTHROPIC_API_KEY`, `PUBLISHER_TOKEN`, `COINPAY_WEBHOOK_SECRET`, `FREE_RUNS_PER_DAY`, `RUN_CONCURRENCY`. Production values live in the logicsrc vault `profullstack/dev-agents--prod`.
 
 Deploy: `sh deploy/deploy.sh` (c0mpute Apps). Publisher node: `DEVAGENTS_PUBLISHER_TOKEN=... devagents publisher`.
 

@@ -1,6 +1,6 @@
 {
   "name": "@profullstack/devagents",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "dev.agents CLI: build apps from a prompt, run planner + parallel coder agents on a repo, scan and fix security bugs with a PR, search 1,900 agents and skills. Also a stdio MCP server. On the c0mpute network.",
   "type": "module",
   "license": "MIT",

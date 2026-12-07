@@ -96,7 +96,7 @@ export function landing({ account, stats }) {
   <ol class="stack" data-space="sm">
     <li><strong>Sign in with c0mpute.</strong> dev.agents gets an <code>inference</code> key: it can run models billed to your c0mpute balance and read that balance, nothing else.</li>
     <li><strong>Models: c0mpute first.</strong> Every call goes to open models on c0mpute peer nodes. A small free tier (${stats.freePerDay} runs a day) runs on house compute with an Anthropic fallback.</li>
-    <li><strong>Your code stays yours.</strong> GitHub tokens are used for one run and never stored. Agents only read and edit inside the checkout; dev.agents never executes repository code.</li>
+    <li><strong>Your code stays yours.</strong> GitHub is connected with OAuth (no pasted tokens) through a GitHub App, only on the repositories you choose, and you can disconnect at any time. Agents only read and edit inside the checkout; dev.agents never executes repository code.</li>
     <li><strong>Every surface.</strong> Web, <a href="/docs#api">HTTP API</a>, <a href="/docs#cli">CLI</a> (<code>devagents</code>), <a href="/docs#mcp">MCP server</a>, <a href="/docs#webhooks">webhooks</a>, and c0mpute plugins.</li>
   </ol>
 </section>
@@ -131,11 +131,17 @@ ${configured ? `<p><a class="button" href="/auth/start?next=${encodeURIComponent
   });
 }
 
-const TOKEN_FIELD = `<div>
-    <label for="token">GitHub token <small class="muted">(optional; needed for a pull request)</small></label>
-    <input id="token" name="token" type="password" autocomplete="off" placeholder="github_pat_..." aria-describedby="token-hint">
-    <small id="token-hint">A fine-grained token with Contents and Pull requests write on that repo. Used for this run only, never stored.</small>
+// GitHub is connected with OAuth (authorization code + PKCE), never a pasted token.
+function githubField(github, next) {
+  if (!github?.configured) return `<p class="muted">GitHub connect is not set up on this server: runs return a diff, no pull request.</p>`;
+  if (github.connected) {
+    return `<p class="alert" data-tone="success">GitHub connected as <strong>@${esc(github.login)}</strong>. Pull requests open on the repositories dev.agents is installed on.${github.install_url ? ` <a href="${esc(github.install_url)}">Choose repositories</a> ·` : ''} <a href="/account">Manage</a></p>`;
+  }
+  return `<div class="stack" data-space="sm">
+    <p><a class="button" data-variant="secondary" href="/connect/github?next=${encodeURIComponent(next)}">Connect GitHub</a></p>
+    <small class="muted">Needed for a pull request and for private repositories. You choose the repositories; access can be removed at any time. Without it you get the diff only. From a terminal: <code>devagents connect github</code>.</small>
   </div>`;
+}
 
 function runForm({ kind, title, intro, fields, account, submit }) {
   const form = account
@@ -173,7 +179,7 @@ export function buildPage({ account, agent }) {
   });
 }
 
-export function codePage({ account, agent }) {
+export function codePage({ account, agent, github }) {
   return runForm({
     kind: 'code',
     title: 'Code',
@@ -188,7 +194,7 @@ export function codePage({ account, agent }) {
     <label for="task">Task</label>
     <textarea id="task" name="task" required minlength="4" maxlength="6000" placeholder="Add input validation to the signup form and a test for it"></textarea>
   </div>
-  ${TOKEN_FIELD}
+  ${githubField(github, `/code${agent ? `?agent=${encodeURIComponent(agent)}` : ''}`)}
   <div>
     <label for="agent">Specialist agent <small class="muted">(optional)</small></label>
     <input id="agent" name="agent" value="${esc(agent || '')}" placeholder="kolega-skills:review">
@@ -196,7 +202,7 @@ export function codePage({ account, agent }) {
   });
 }
 
-export function securePage({ account }) {
+export function securePage({ account, github }) {
   return runForm({
     kind: 'secure',
     title: 'Secure',
@@ -207,7 +213,7 @@ export function securePage({ account }) {
     <label for="repo">GitHub repository</label>
     <input id="repo" name="repo" required placeholder="owner/name">
   </div>
-  ${TOKEN_FIELD}
+  ${githubField(github, '/secure')}
   <div class="cluster">
     <div>
       <label for="fix_severity">Fix findings at or above</label>
@@ -293,12 +299,13 @@ export function runPage({ account, run }) {
   });
 }
 
-export function accountPage({ account, balance, tokens, newToken, freeLeft, freePerDay, topUp, hooks }) {
+export function accountPage({ account, balance, tokens, newToken, freeLeft, freePerDay, topUp, hooks, github, notice }) {
   return layout({
     account,
     title: 'Account',
     path: '/account',
     body: `<header class="stack" data-space="sm"><p class="eyebrow">Account</p><h1>${esc(account.name)}</h1></header>
+${notice ? `<p class="alert" data-tone="success" role="status">${esc(notice)}</p>` : ''}
 <section class="grid" data-columns="2">
   <article class="card stack" data-space="sm">
     <h2>Balance</h2>
@@ -314,6 +321,18 @@ export function accountPage({ account, balance, tokens, newToken, freeLeft, free
     <p class="muted">Use with the CLI (<code>devagents login --token …</code>), the MCP server or the API (<code>Authorization: Bearer …</code>).</p>
   </article>
 </section>
+<article class="card stack" data-space="sm" id="github">
+  <h2>GitHub</h2>
+  ${
+    !github?.configured
+      ? '<p class="muted">GitHub connect is not set up on this server.</p>'
+      : github.connected
+        ? `<p>Connected as <strong>@${esc(github.login)}</strong>. Code and Secure runs push a branch and open the pull request as you, on the repositories dev.agents is installed on.</p>
+  <div class="cluster">${github.install_url ? `<a class="button" data-variant="secondary" href="${esc(github.install_url)}">Choose repositories</a>` : ''}<form method="post" action="/account/github/disconnect"><button data-variant="ghost">Disconnect</button></form></div>`
+        : `<p class="muted">Connect GitHub so Code and Secure runs can read private repositories and open pull requests. OAuth with PKCE, no pasted tokens; you choose the repositories.</p>
+  <p><a class="button" href="/connect/github">Connect GitHub</a> <span class="muted">or <code>devagents connect github</code></span></p>`
+  }
+</article>
 <article class="card stack" data-space="sm">
   <h2>Webhooks</h2>
   <p class="muted">Events: <code>run.completed</code>, <code>pr.opened</code>, <code>finding.created</code>. Standard Webhooks signatures, CloudEvents bodies. Manage them with <code>POST /api/v1/webhooks</code> or <code>devagents webhooks</code>.</p>
@@ -334,8 +353,11 @@ export function docsPage({ account }) {
 <section class="stack prose" id="api"><h2>HTTP API</h2>
 ${code(`
 POST /api/v1/build    {"prompt": "...", "agent"?: "<library id>"}
-POST /api/v1/code     {"repo": "owner/name", "task": "...", "token"?: "<github token>", "agent"?: "...", "base"?: "main"}
-POST /api/v1/secure   {"repo": "owner/name", "token"?: "...", "fix_severity"?: "high", "max_fixes"?: 5}
+POST /api/v1/code     {"repo": "owner/name", "task": "...", "agent"?: "...", "base"?: "main"}
+POST /api/v1/secure   {"repo": "owner/name", "fix_severity"?: "high", "max_fixes"?: 5}
+GET  /api/v1/github               GitHub connection: connected, login, install_url
+POST /api/v1/github/oauth/start   start Connect GitHub (OAuth, PKCE): returns authorize_url to open
+DELETE /api/v1/github             disconnect and revoke
 GET  /api/v1/runs                 your runs
 GET  /api/v1/runs/{id}            status, output, journal (?since=<bytes> for the tail)
 GET  /api/v1/runs/{id}/semgrep    Secure findings as Semgrep JSON
@@ -355,8 +377,9 @@ devagents login --token dak_...
 devagents agents search "security audit"
 devagents agents load kolega-skills:review
 devagents build "a markdown note taker" --wait
-devagents code owner/repo "add a health endpoint" --github-token $GH_TOKEN --wait
-devagents secure owner/repo --github-token $GH_TOKEN --wait
+devagents connect github          # opens the browser (OAuth + PKCE), waits; once per account
+devagents code owner/repo "add a health endpoint" --wait
+devagents secure owner/repo --wait
 devagents runs
 devagents mcp            # stdio MCP server for Claude Code, Cursor, moshcode
 `)}
@@ -379,6 +402,48 @@ GET  /api/v1/webhooks · DELETE /api/v1/webhooks/{id} · POST /api/v1/webhooks/{
 <tr><td>Semgrep (published baseline)</td><td>140/203</td><td>15.7%</td><td>7.9%</td><td>8.3</td></tr>
 </tbody></table>
 <p>On the 140 repos both ran, Semgrep is ahead (F3 13.7 vs 11.5). Strong: deserialization (65% recall), code injection (53%), SQL injection (49%), XXE (44%). Blind: access control, missing auth, path traversal. Agentic scanners on the same board score 40 to 74. Reproduce with <code>bench/realvuln.sh</code> in the repo.</p></section>`,
+  });
+}
+
+export function noticePage({ account, title, message, tone = 'success' }) {
+  return layout({ account, title, body: `<h1>${esc(title)}</h1><p class="alert" data-tone="${esc(tone)}" role="status">${esc(message)}</p><p><a href="/account">Account</a> · <a href="/code">Code</a></p>` });
+}
+
+export function githubSetupPage({ account, action, manifest, owner }) {
+  return layout({
+    account,
+    title: 'Set up the GitHub App',
+    body: `<h1>Create the dev.agents GitHub App</h1>
+<p>One step: GitHub creates the App <strong>${esc(manifest.name)}</strong> under <strong>${esc(owner)}</strong> from the settings below, and sends you back here. Nothing to copy or paste.</p>
+<ul>
+  <li>Permissions: repository <code>contents</code> write, <code>pull requests</code> write, <code>metadata</code> read. No webhook.</li>
+  <li>OAuth callback: <code>${esc(manifest.callback_urls[0])}</code></li>
+  <li>Public, so anyone can install it on their own repositories.</li>
+</ul>
+<form method="post" action="${esc(action)}"><input type="hidden" name="manifest" value="${esc(JSON.stringify(manifest))}"><button type="submit">Continue to GitHub</button></form>
+<p class="muted">You must be signed in to GitHub as an owner of ${esc(owner)}. On GitHub, press "Create GitHub App".</p>`,
+  });
+}
+
+export function githubConfirmPage({ account, login, target, confirm }) {
+  return layout({
+    account,
+    title: 'Connect GitHub',
+    body: `<h1>Connect GitHub?</h1>
+<p>GitHub account <strong>@${esc(login)}</strong> is about to be connected to the dev.agents account <strong>${esc(target)}</strong>.</p>
+<p class="alert" data-tone="warning">That dev.agents account will be able to push branches and open pull requests as @${esc(login)} on the repositories dev.agents is installed on. Only continue if you started this yourself (for example with <code>devagents connect github</code>) and that account is yours.</p>
+<form method="post" action="/api/v1/github/oauth/confirm" class="cluster"><input type="hidden" name="confirm" value="${esc(confirm)}"><button type="submit">Connect @${esc(login)} to ${esc(target)}</button> <a href="/">Cancel</a></form>`,
+  });
+}
+
+export function githubConnectedPage({ account, login, installUrl }) {
+  return layout({
+    account,
+    title: 'GitHub connected',
+    body: `<h1>GitHub connected</h1>
+<p class="alert" data-tone="success" role="status">Connected as <strong>@${esc(login)}</strong>. If you started this from the CLI, go back to your terminal: it has picked this up.</p>
+<p>dev.agents opens pull requests on the repositories its GitHub App is installed on.${installUrl ? ` <a class="button" data-variant="secondary" href="${esc(installUrl)}">Choose repositories</a>` : ''}</p>
+<p><a href="/code">Code</a> · <a href="/secure">Secure</a> · <a href="/account">Account</a></p>`,
   });
 }
 

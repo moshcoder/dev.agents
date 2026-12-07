@@ -136,7 +136,7 @@ export async function runCode({ run, ai, journal, library, emit }) {
       });
       journal(`opened ${pr.url}`);
       await emit('pr.opened', { run: run.id, repo: repo.full, url: pr.url, number: pr.number, branch });
-    } else journal('no GitHub token: diff only, no pull request');
+    } else journal('GitHub is not connected: diff only, no pull request (connect it on the Account page or with `devagents connect github`)');
     return { repo: repo.full, summary: plan?.summary ?? null, tasks: results, diff: diff.slice(0, 200_000), branch, pr };
   } finally {
     await work.cleanup();
