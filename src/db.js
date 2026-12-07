@@ -48,6 +48,11 @@ CREATE TABLE IF NOT EXISTS github_connections (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS runs (
   id TEXT PRIMARY KEY,
   account_id TEXT NOT NULL,
@@ -184,6 +189,10 @@ function wrap(db) {
       run('DELETE FROM oauth_pending WHERE state = ? OR created_at < ?', state, now() - 15 * 60_000);
       return p;
     },
+
+    // server settings (values arrive already wrapped with the KEK)
+    setting: (key) => one('SELECT value FROM settings WHERE key = ?', key)?.value ?? null,
+    setSetting: (key, value) => run('INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at', key, value, now()),
 
     // GitHub connection (tokens arrive already wrapped with the KEK)
     github: (accountId) => one('SELECT * FROM github_connections WHERE account_id = ?', accountId),

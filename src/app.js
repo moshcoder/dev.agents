@@ -191,6 +191,40 @@ export function createApp({ db, auth, github, runner, library, hooks, publicUrl,
     if (!github?.configured()) return html(c, pages.noticePage({ account, title: 'Connect GitHub', tone: 'danger', message: 'GitHub connect is not set up on this server yet.' }), 503);
     return c.redirect(github.start({ accountId: account.id, next }));
   });
+  // One-time setup of the GitHub App behind Connect GitHub (GitHub's app-manifest flow).
+  // The link carries a token derived from the KEK; an org owner opens it, clicks Create on
+  // GitHub, and the App's OAuth client comes back here and is stored wrapped with the KEK.
+  app.get('/setup/github', (c) => {
+    const { account } = who(c);
+    if (!github?.setupOk(c.req.query('t'))) return html(c, pages.notFound(account), 404);
+    if (github.configured()) return html(c, pages.noticePage({ account, title: 'GitHub App', message: 'The GitHub App is already set up. Connect GitHub is live.' }));
+    try {
+      const s = github.setupStart(c.req.query('owner'));
+      c.header('content-security-policy', "default-src 'self'; style-src 'self' 'unsafe-inline' https://pit.world; img-src 'self' data: https:; script-src 'self'; base-uri 'none'; form-action https://github.com; frame-ancestors 'none'");
+      c.header('cache-control', 'no-store');
+      c.header('referrer-policy', 'no-referrer');
+      return html(c, pages.githubSetupPage({ account, ...s }));
+    } catch (e) {
+      return html(c, pages.noticePage({ account, title: 'GitHub App', tone: 'danger', message: e.message }), e.status || 400);
+    }
+  });
+  app.get('/setup/github/callback', async (c) => {
+    const { account } = who(c);
+    try {
+      const done = await github.setupFinish(c.req.query('code'), c.req.query('state'));
+      log(`github app set up: ${done.slug} (owner ${done.owner})`);
+      return html(c, pages.noticePage({ account, title: 'GitHub App created', message: `${done.name} now belongs to ${done.owner}. Connect GitHub is live on this site: nothing else to do.` }));
+    } catch (e) {
+      return html(c, pages.noticePage({ account, title: 'GitHub App', tone: 'danger', message: e.message }), e.status || 400);
+    }
+  });
+  app.get('/api/internal/github-app', (c) => {
+    const m = (c.req.header('authorization') || '').match(/^Bearer\s+(\S+)$/);
+    if (!github?.setupOk(m?.[1])) return c.json({ error: 'unauthorized' }, 401);
+    const out = github.exportClient();
+    c.header('cache-control', 'no-store');
+    return out ? c.json(out) : c.json({ error: 'not set up' }, 404);
+  });
   app.post('/account/github/disconnect', async (c) => {
     const { account } = who(c);
     if (account && github) await github.disconnect(account.id);

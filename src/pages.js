@@ -409,6 +409,22 @@ export function noticePage({ account, title, message, tone = 'success' }) {
   return layout({ account, title, body: `<h1>${esc(title)}</h1><p class="alert" data-tone="${esc(tone)}" role="status">${esc(message)}</p><p><a href="/account">Account</a> · <a href="/code">Code</a></p>` });
 }
 
+export function githubSetupPage({ account, action, manifest, owner }) {
+  return layout({
+    account,
+    title: 'Set up the GitHub App',
+    body: `<h1>Create the dev.agents GitHub App</h1>
+<p>One step: GitHub creates the App <strong>${esc(manifest.name)}</strong> under <strong>${esc(owner)}</strong> from the settings below, and sends you back here. Nothing to copy or paste.</p>
+<ul>
+  <li>Permissions: repository <code>contents</code> write, <code>pull requests</code> write, <code>metadata</code> read. No webhook.</li>
+  <li>OAuth callback: <code>${esc(manifest.callback_urls[0])}</code></li>
+  <li>Public, so anyone can install it on their own repositories.</li>
+</ul>
+<form method="post" action="${esc(action)}"><input type="hidden" name="manifest" value="${esc(JSON.stringify(manifest))}"><button type="submit">Continue to GitHub</button></form>
+<p class="muted">You must be signed in to GitHub as an owner of ${esc(owner)}. On GitHub, press "Create GitHub App".</p>`,
+  });
+}
+
 export function githubConfirmPage({ account, login, target, confirm }) {
   return layout({
     account,

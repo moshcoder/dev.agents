@@ -5,7 +5,7 @@
 // - the user token lasts 8 hours and comes with a refresh token that GitHub
 //   rotates on every refresh. Both are stored AES-256-GCM wrapped with the KEK.
 // Nobody pastes a token. A classic OAuth App (no refresh token) also works.
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { wrapKey, unwrapKey } from './ai.js';
 import { safeNext } from './auth.js';
 
@@ -16,22 +16,44 @@ const fail = (message, status = 400) => Object.assign(new Error(message), { stat
 export function createGithub({ db, env = process.env, kek, publicUrl, fetchImpl = fetch, now = () => Date.now() }) {
   const web = (env.GITHUB_WEB || 'https://github.com').replace(/\/+$/, '');
   const api = (env.GITHUB_API || 'https://api.github.com').replace(/\/+$/, '');
-  const clientId = env.GITHUB_CLIENT_ID || '';
-  const clientSecret = env.GITHUB_CLIENT_SECRET || '';
-  const slug = env.GITHUB_APP_SLUG || '';
   const scope = env.GITHUB_OAUTH_SCOPE || ''; // only for a classic OAuth App; GitHub Apps ignore scopes
   const redirectUri = `${publicUrl}/api/v1/github/oauth/callback`;
   const refreshing = new Map(); // accountId -> promise: a refresh token is single use
   // Grants waiting for the person to confirm which dev.agents account gets them (memory only, 10 minutes).
   const unconfirmed = new Map();
-  const configured = () => Boolean(clientId && clientSecret && kek);
-  const installUrl = slug ? `${web}/apps/${slug}/installations/new` : null;
+  const owners = String(env.GITHUB_APP_OWNERS || 'moshcoder,profullstack,ralyodio').split(',').map((o) => o.trim().toLowerCase()).filter(Boolean);
+
+  // The GitHub App's client: from the environment, or from the one-time setup
+  // (GitHub's app-manifest flow), which stores it wrapped with the KEK in the database.
+  let cached = { raw: undefined, app: null };
+  function client() {
+    if (env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET) return { clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET, slug: env.GITHUB_APP_SLUG || '' };
+    const raw = kek ? db.setting('github_app') : null;
+    if (raw !== cached.raw) {
+      let app = null;
+      try {
+        app = raw ? JSON.parse(unwrapKey(kek, 'server', raw, 'github-app')) : null;
+      } catch {
+        /* unreadable: treated as not set up */
+      }
+      cached = { raw, app };
+    }
+    return cached.app ?? { clientId: '', clientSecret: '', slug: '' };
+  }
+  const configured = () => Boolean(kek && client().clientId && client().clientSecret);
+  const installUrl = () => (client().slug ? `${web}/apps/${client().slug}/installations/new` : null);
+  const setupToken = () => (kek ? createHmac('sha256', kek).update('dev.agents github app setup').digest('base64url') : null);
+  const setupOk = (t) => {
+    const want = setupToken();
+    const a = Buffer.from(String(t ?? ''));
+    return Boolean(want) && a.length === want.length && timingSafeEqual(a, Buffer.from(want));
+  };
 
   async function tokenCall(params) {
     const res = await fetchImpl(`${web}/login/oauth/access_token`, {
       method: 'POST',
       headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'dev.agents' },
-      body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, ...params }).toString(),
+      body: new URLSearchParams({ client_id: client().clientId, client_secret: client().clientSecret, ...params }).toString(),
       signal: AbortSignal.timeout(20_000),
     });
     // GitHub answers 200 with {error} for a refused grant.
@@ -79,8 +101,55 @@ export function createGithub({ db, env = process.env, kek, publicUrl, fetchImpl 
 
   return {
     configured,
-    installUrl,
+    get installUrl() {
+      return installUrl();
+    },
     redirectUri,
+    setupToken,
+    setupOk,
+
+    /** One-time setup, step 1: the manifest GitHub turns into an App, and where to post it. */
+    setupStart(owner) {
+      const org = String(owner || owners[0]).toLowerCase();
+      if (!owners.includes(org)) throw fail('that GitHub owner is not allowed');
+      const state = b64url(randomBytes(24));
+      db.addPending(state, '-', org, { kind: 'github-setup' });
+      const manifest = {
+        name: env.GITHUB_APP_NAME || 'dev.agents (pit.world)',
+        url: publicUrl,
+        description: 'dev.agents runs a planner and parallel coder agents on your repository, and a ThreatCrush scan with a fix agent, then opens a pull request. Install it on the repositories you want pull requests on.',
+        hook_attributes: { url: `${publicUrl}/hooks/github`, active: false },
+        redirect_url: `${publicUrl}/setup/github/callback`,
+        callback_urls: [redirectUri],
+        setup_url: `${publicUrl}/code`,
+        public: true,
+        default_permissions: { contents: 'write', pull_requests: 'write', metadata: 'read' },
+        default_events: [],
+        request_oauth_on_install: false,
+        setup_on_update: false,
+      };
+      // A personal account posts to /settings/apps/new, an organization to its own path.
+      const action = org === 'ralyodio' ? `${web}/settings/apps/new?state=${state}` : `${web}/organizations/${org}/settings/apps/new?state=${state}`;
+      return { action, manifest, owner: org };
+    },
+
+    /** One-time setup, step 2: GitHub sent the person back with a code; trade it for the App's client. */
+    async setupFinish(code, state) {
+      const pending = state ? db.takePending(state, 'github-setup') : null;
+      if (!pending || !code) throw fail('that setup link expired; open it again');
+      if (configured()) throw fail('the GitHub App is already set up', 409);
+      const res = await fetchImpl(`${api}/app-manifests/${encodeURIComponent(code)}/conversions`, { method: 'POST', headers: { accept: 'application/vnd.github+json', 'user-agent': 'dev.agents' }, signal: AbortSignal.timeout(20_000) });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d.client_id || !d.client_secret) throw fail(`GitHub did not create the App (${res.status}): ${d.message || ''}`.trim(), 502);
+      const owner = String(d.owner?.login || '').toLowerCase();
+      if (!owners.includes(owner)) throw fail(`the App was created under ${owner || 'an unknown owner'}, which is not allowed here`);
+      // Only the OAuth client is kept. The App's private key and webhook secret are not used and not stored.
+      db.setSetting('github_app', wrapKey(kek, 'server', JSON.stringify({ clientId: d.client_id, clientSecret: d.client_secret, slug: d.slug, appId: d.id, owner }), 'github-app'));
+      return { slug: d.slug, name: d.name, owner, html_url: d.html_url };
+    },
+
+    /** For syncing the client to the vault: only the holder of the setup token (derived from the KEK) can read it. */
+    exportClient: () => (configured() ? { client_id: client().clientId, client_secret: client().clientSecret, slug: client().slug, source: env.GITHUB_CLIENT_ID ? 'env' : 'setup' } : null),
 
     /** The GitHub authorize URL for this account. `next` is where the browser goes afterwards (web), null for the CLI. */
     start({ accountId, next = null }) {
@@ -89,7 +158,7 @@ export function createGithub({ db, env = process.env, kek, publicUrl, fetchImpl 
       const verifier = b64url(randomBytes(48));
       db.addPending(state, verifier, next == null ? null : safeNext(next), { accountId, kind: 'github' });
       const u = new URL(`${web}/login/oauth/authorize`);
-      u.searchParams.set('client_id', clientId);
+      u.searchParams.set('client_id', client().clientId);
       u.searchParams.set('redirect_uri', redirectUri);
       u.searchParams.set('state', state);
       u.searchParams.set('code_challenge', b64url(createHash('sha256').update(verifier).digest()));
@@ -133,7 +202,7 @@ export function createGithub({ db, env = process.env, kek, publicUrl, fetchImpl 
 
     status(accountId) {
       const c = db.github(accountId);
-      return { configured: configured(), connected: Boolean(c), login: c?.login ?? null, connected_at: c?.created_at ?? null, updated_at: c?.updated_at ?? null, install_url: installUrl };
+      return { configured: configured(), connected: Boolean(c), login: c?.login ?? null, connected_at: c?.created_at ?? null, updated_at: c?.updated_at ?? null, install_url: installUrl() };
     },
 
     /** A working token for a run: { token, login }, or null when GitHub is not connected. Throws when it must be reconnected. */
@@ -143,7 +212,7 @@ export function createGithub({ db, env = process.env, kek, publicUrl, fetchImpl 
       const fresh = !conn.access_expires_at || conn.access_expires_at - now() > REFRESH_MARGIN_MS;
       const access = open(accountId, conn.access);
       if (fresh && access) return { token: access, login: conn.login };
-      if (!clientId || !clientSecret) throw fail('GitHub connect is not set up on this server', 503);
+      if (!configured()) throw fail('GitHub connect is not set up on this server', 503);
       if (!refreshing.has(accountId)) {
         refreshing.set(
           accountId,
@@ -159,6 +228,7 @@ export function createGithub({ db, env = process.env, kek, publicUrl, fetchImpl 
       if (!conn) return false;
       const access = open(accountId, conn.access);
       db.dropGithub(accountId);
+      const { clientId, clientSecret } = client();
       if (access && clientId && clientSecret) {
         await fetchImpl(`${api}/applications/${clientId}/grant`, {
           method: 'DELETE',

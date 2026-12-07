@@ -174,3 +174,62 @@ test('http: CLI flow (token starts it, a browser with no session finishes it) an
 test('GitHub App user and refresh tokens are scrubbed from journals', () => {
   assert.equal(scrub('push with ghu_abcdefgh12345678 and ghr_abcdefgh12345678'), 'push with ghu_*** and ghr_***');
 });
+
+test('setup: the manifest flow creates the App client once, wrapped at rest, for an allowed owner only', async () => {
+  const db = openDb(':memory:');
+  const kek = randomBytes(32);
+  const account = db.upsertAccount({ c0mputeId: 'c0-1', name: 'Ada' });
+  let owner = 'moshcoder';
+  const fetchImpl = async (url, init = {}) => {
+    const u = new URL(url);
+    if (u.pathname === '/app-manifests/good/conversions' && init.method === 'POST') {
+      return new Response(JSON.stringify({ id: 7, slug: 'dev-agents-pit-world', name: 'dev.agents (pit.world)', client_id: 'Iv23made', client_secret: 'made-secret', pem: 'PRIVATE', webhook_secret: 'w', owner: { login: owner }, html_url: 'https://github.com/apps/dev-agents-pit-world' }), { status: 201 });
+    }
+    return new Response('{"message":"Not Found"}', { status: 404 });
+  };
+  const env = { NODE_ENV: 'test' }; // no GITHUB_CLIENT_ID: not set up yet
+  const github = createGithub({ db, env, kek, publicUrl: PUBLIC, fetchImpl });
+  const auth = createAuth({ db, env, kek, publicUrl: PUBLIC });
+  const { app } = createApp({ db, auth, github, runner: { freePerDay: 5 }, library: { vendoredCount: 0 }, hooks: createHooks(db, PUBLIC), publicUrl: PUBLIC, kek, env, log: () => {} });
+  const cookie = { cookie: `da_session=${db.createSession(account.id)}` };
+  assert.equal(github.configured(), false);
+  assert.match(await (await app.request('/code', { headers: cookie })).text(), /GitHub connect is not set up/);
+
+  // the setup page exists only for the holder of the token
+  assert.equal((await app.request('/setup/github')).status, 404);
+  assert.equal((await app.request('/setup/github?t=wrong')).status, 404);
+  assert.equal((await app.request(`/setup/github?t=${github.setupToken()}&owner=evil`)).status, 400);
+  const res = await app.request(`/setup/github?t=${github.setupToken()}`);
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-security-policy'), /form-action https:\/\/github\.com/);
+  const page = await res.text();
+  const action = new URL(page.match(/<form method="post" action="([^"]+)"/)[1].replace(/&amp;/g, '&'));
+  assert.equal(action.origin + action.pathname, 'https://github.com/organizations/moshcoder/settings/apps/new');
+  const manifest = JSON.parse(page.match(/name="manifest" value="([^"]+)"/)[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
+  assert.deepEqual(manifest.default_permissions, { contents: 'write', pull_requests: 'write', metadata: 'read' });
+  assert.deepEqual(manifest.callback_urls, [`${PUBLIC}/api/v1/github/oauth/callback`]);
+  assert.equal(manifest.redirect_url, `${PUBLIC}/setup/github/callback`);
+  const state = action.searchParams.get('state');
+
+  assert.equal((await app.request('/setup/github/callback?code=good&state=forged')).status, 400);
+  // an App created under someone else's account is refused
+  owner = 'mallory';
+  assert.equal((await app.request(`/setup/github/callback?code=good&state=${state}`)).status, 400);
+  assert.equal(github.configured(), false);
+  owner = 'moshcoder';
+  const again = new URL((await (await app.request(`/setup/github?t=${github.setupToken()}`)).text()).match(/action="([^"]+)"/)[1].replace(/&amp;/g, '&')).searchParams.get('state');
+  const done = await app.request(`/setup/github/callback?code=good&state=${again}`);
+  assert.equal(done.status, 200);
+  assert.match(await done.text(), /Connect GitHub is live/);
+
+  assert.equal(github.configured(), true);
+  assert.equal(github.installUrl, 'https://github.com/apps/dev-agents-pit-world/installations/new');
+  const stored = db.setting('github_app');
+  assert.ok(!stored.includes('made-secret') && !stored.includes('PRIVATE'), 'the client secret is wrapped and the private key is not kept');
+  assert.equal(new URL(github.start({ accountId: account.id })).searchParams.get('client_id'), 'Iv23made');
+  assert.match(await (await app.request('/code', { headers: cookie })).text(), /href="\/connect\/github\?next=%2Fcode"/);
+  // set up once: the link is dead afterwards, and the client can be read back only with the token
+  assert.match(await (await app.request(`/setup/github?t=${github.setupToken()}`)).text(), /already set up/);
+  assert.equal((await app.request('/api/internal/github-app')).status, 401);
+  assert.deepEqual(await (await app.request('/api/internal/github-app', { headers: { authorization: `Bearer ${github.setupToken()}` } })).json(), { client_id: 'Iv23made', client_secret: 'made-secret', slug: 'dev-agents-pit-world', source: 'setup' });
+});
