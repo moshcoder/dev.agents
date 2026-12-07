@@ -42,12 +42,17 @@ export function createGithub({ db, env = process.env, kek, publicUrl, fetchImpl 
   }
   const configured = () => Boolean(kek && client().clientId && client().clientSecret);
   const installUrl = () => (client().slug ? `${web}/apps/${client().slug}/installations/new` : null);
-  const setupToken = () => (kek ? createHmac('sha256', kek).update('dev.agents github app setup').digest('base64url') : null);
-  const setupOk = (t) => {
-    const want = setupToken();
+  // Two tokens derived from the KEK: one opens the setup page (it travels in a link and is
+  // useless once setup is done), the other reads the client back (never leaves the operator).
+  const derive = (label) => (kek ? createHmac('sha256', kek).update(label).digest('base64url') : null);
+  const same = (want, t) => {
     const a = Buffer.from(String(t ?? ''));
     return Boolean(want) && a.length === want.length && timingSafeEqual(a, Buffer.from(want));
   };
+  const setupToken = () => derive('dev.agents github app setup');
+  const setupOk = (t) => same(setupToken(), t);
+  const exportToken = () => derive('dev.agents github app export');
+  const exportOk = (t) => same(exportToken(), t);
 
   async function tokenCall(params) {
     const res = await fetchImpl(`${web}/login/oauth/access_token`, {
@@ -107,6 +112,8 @@ export function createGithub({ db, env = process.env, kek, publicUrl, fetchImpl 
     redirectUri,
     setupToken,
     setupOk,
+    exportToken,
+    exportOk,
 
     /** One-time setup, step 1: the manifest GitHub turns into an App, and where to post it. */
     setupStart(owner) {
@@ -148,7 +155,7 @@ export function createGithub({ db, env = process.env, kek, publicUrl, fetchImpl 
       return { slug: d.slug, name: d.name, owner, html_url: d.html_url };
     },
 
-    /** For syncing the client to the vault: only the holder of the setup token (derived from the KEK) can read it. */
+    /** For syncing the client to the vault: only the holder of the export token (derived from the KEK) can read it. */
     exportClient: () => (configured() ? { client_id: client().clientId, client_secret: client().clientSecret, slug: client().slug, source: env.GITHUB_CLIENT_ID ? 'env' : 'setup' } : null),
 
     /** The GitHub authorize URL for this account. `next` is where the browser goes afterwards (web), null for the CLI. */
