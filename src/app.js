@@ -54,7 +54,7 @@ export function createHooks(db, publicUrl) {
   return new Webhooks({ store: sqliteStore(db.raw), source: publicUrl, eventTypes: EVENT_TYPES });
 }
 
-export function createApp({ db, auth, runner, library, hooks, publicUrl, kek, env = process.env, log = console.log }) {
+export function createApp({ db, auth, github, runner, library, hooks, publicUrl, kek, env = process.env, log = console.log }) {
   const app = new Hono();
   const assetCache = new Map();
   // The pit.world relay maps Origin back to the Moshpit name (https://dev.agents),
@@ -63,6 +63,7 @@ export function createApp({ db, auth, runner, library, hooks, publicUrl, kek, en
 
   const who = (c) => auth.accountFor(c.req.raw);
   const html = (c, body, status = 200) => c.html(body, status);
+  const gh = (account) => (account && github ? github.status(account.id) : null);
   const view = (r) => {
     const b = r.kind === 'build' ? db.buildForRun(r.id) : null;
     const output = r.output && b ? { ...r.output, hosting: { status: b.publish_status, site_id: b.site_id, url: b.hosting_url, note: b.publish_note } } : r.output;
@@ -136,8 +137,8 @@ export function createApp({ db, auth, runner, library, hooks, publicUrl, kek, en
   });
 
   app.get('/build', (c) => html(c, pages.buildPage({ account: who(c).account, agent: c.req.query('agent') })));
-  app.get('/code', (c) => html(c, pages.codePage({ account: who(c).account, agent: c.req.query('agent') })));
-  app.get('/secure', (c) => html(c, pages.securePage({ account: who(c).account })));
+  app.get('/code', (c) => html(c, pages.codePage({ account: who(c).account, agent: c.req.query('agent'), github: gh(who(c).account) })));
+  app.get('/secure', (c) => html(c, pages.securePage({ account: who(c).account, github: gh(who(c).account) })));
   app.get('/docs', (c) => html(c, pages.docsPage({ account: who(c).account })));
   app.get('/agents', async (c) => {
     const q = c.req.query('q') ?? '';
@@ -166,7 +167,7 @@ export function createApp({ db, auth, runner, library, hooks, publicUrl, kek, en
     if (!account) return c.redirect('/signin?next=/account');
     const balance = await auth.balance(unwrapKey(kek, account.id, account.c0mpute_key));
     const hooksList = await hooks.listEndpoints(account.id).catch(() => []);
-    return html(c, pages.accountPage({ account, balance, tokens: db.tokens(account.id), newToken: null, freeLeft: Math.max(0, runner.freePerDay - db.houseRunsToday(account.id)), freePerDay: runner.freePerDay, topUp: `${auth.origin}/checkout`, hooks: Array.isArray(hooksList) ? hooksList : [] }));
+    return html(c, pages.accountPage({ account, balance, tokens: db.tokens(account.id), newToken: null, freeLeft: Math.max(0, runner.freePerDay - db.houseRunsToday(account.id)), freePerDay: runner.freePerDay, topUp: `${auth.origin}/checkout`, hooks: Array.isArray(hooksList) ? hooksList : [], github: gh(account), notice: c.req.query('github') === 'connected' ? 'GitHub connected.' : null }));
   });
   app.post('/account/tokens', async (c) => {
     const { account } = who(c);
@@ -174,12 +175,67 @@ export function createApp({ db, auth, runner, library, hooks, publicUrl, kek, en
     const form = await c.req.parseBody();
     const token = db.createToken(account.id, String(form.label || 'api'));
     const balance = await auth.balance(unwrapKey(kek, account.id, account.c0mpute_key));
-    return html(c, pages.accountPage({ account, balance, tokens: db.tokens(account.id), newToken: token, freeLeft: Math.max(0, runner.freePerDay - db.houseRunsToday(account.id)), freePerDay: runner.freePerDay, topUp: `${auth.origin}/checkout`, hooks: await hooks.listEndpoints(account.id).catch(() => []) }));
+    return html(c, pages.accountPage({ account, balance, tokens: db.tokens(account.id), newToken: token, freeLeft: Math.max(0, runner.freePerDay - db.houseRunsToday(account.id)), freePerDay: runner.freePerDay, topUp: `${auth.origin}/checkout`, hooks: await hooks.listEndpoints(account.id).catch(() => []), github: gh(account) }));
   });
   app.post('/account/tokens/revoke', async (c) => {
     const { account } = who(c);
     if (account) db.revokeToken(account.id, String((await c.req.parseBody()).prefix || ''));
     return c.redirect('/account');
+  });
+
+  // ── Connect GitHub (authorization code + PKCE; the same flow from the web and the CLI) ──
+  app.get('/connect/github', (c) => {
+    const { account } = who(c);
+    const next = safeNext(c.req.query('next') || '/account?github=connected');
+    if (!account) return c.redirect(`/signin?next=${encodeURIComponent(`/connect/github?next=${encodeURIComponent(next)}`)}`);
+    if (!github?.configured()) return html(c, pages.noticePage({ account, title: 'Connect GitHub', tone: 'danger', message: 'GitHub connect is not set up on this server yet.' }), 503);
+    return c.redirect(github.start({ accountId: account.id, next }));
+  });
+  app.post('/account/github/disconnect', async (c) => {
+    const { account } = who(c);
+    if (account && github) await github.disconnect(account.id);
+    return c.redirect('/account');
+  });
+  app.post('/api/v1/github/oauth/start', (c) => {
+    const { account } = who(c);
+    if (!account) return c.json({ error: 'sign in, or send Authorization: Bearer dak_... (create a token at /account)' }, 401);
+    if (!github?.configured()) return c.json({ error: 'GitHub connect is not set up on this server' }, 503);
+    return c.json({ authorize_url: github.start({ accountId: account.id }), started_at: Date.now(), expires_in: 900, poll: `${publicUrl}/api/v1/github` });
+  });
+  app.get('/api/v1/github/oauth/callback', async (c) => {
+    const { account } = who(c);
+    const refused = c.req.query('error');
+    if (refused) return html(c, pages.noticePage({ account, title: 'Connect GitHub', tone: 'danger', message: `GitHub did not connect: ${c.req.query('error_description') || refused}` }), 400);
+    // GitHub also lands here after the app is installed on more repositories (no code to exchange).
+    if (!c.req.query('code') && c.req.query('installation_id')) return c.redirect('/account?github=connected');
+    try {
+      const done = await github.finish(c.req.query('code'), c.req.query('state'), { sessionAccountId: account?.id ?? null });
+      // Not signed in here as the account that started this (the CLI flow, or a link from
+      // someone else): name that account and ask before anything is stored.
+      if (done.confirm) return html(c, pages.githubConfirmPage({ account, login: done.login, target: db.account(done.accountId)?.name ?? 'unknown', confirm: done.confirm }));
+      return c.redirect(safeNext(done.next || '/account?github=connected'));
+    } catch (e) {
+      return html(c, pages.noticePage({ account, title: 'Connect GitHub', tone: 'danger', message: e.message }), e.status || 400);
+    }
+  });
+  app.post('/api/v1/github/oauth/confirm', async (c) => {
+    const { account } = who(c);
+    try {
+      const done = github.confirm((await c.req.parseBody()).confirm);
+      return html(c, pages.githubConnectedPage({ account, login: done.login, installUrl: github.installUrl }));
+    } catch (e) {
+      return html(c, pages.noticePage({ account, title: 'Connect GitHub', tone: 'danger', message: e.message }), e.status || 400);
+    }
+  });
+  app.get('/api/v1/github', (c) => {
+    const { account } = who(c);
+    if (!account) return c.json({ error: 'sign in, or send Authorization: Bearer dak_... (create a token at /account)' }, 401);
+    return c.json(github ? github.status(account.id) : { configured: false, connected: false });
+  });
+  app.delete('/api/v1/github', async (c) => {
+    const { account } = who(c);
+    if (!account) return c.json({ error: 'sign in, or send Authorization: Bearer dak_... (create a token at /account)' }, 401);
+    return c.json({ disconnected: github ? await github.disconnect(account.id) : false });
   });
 
   // Built apps: served from this c0mpute App at once (sandboxed), then also from c0mpute hosting.

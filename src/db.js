@@ -37,6 +37,17 @@ CREATE TABLE IF NOT EXISTS oauth_pending (
   next TEXT,
   created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS github_connections (
+  account_id TEXT PRIMARY KEY,
+  github_id TEXT NOT NULL,
+  login TEXT NOT NULL,
+  access TEXT NOT NULL,
+  refresh TEXT,
+  access_expires_at INTEGER,
+  refresh_expires_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS runs (
   id TEXT PRIMARY KEY,
   account_id TEXT NOT NULL,
@@ -101,6 +112,14 @@ export function openDb(file = process.env.DB_PATH || '/data/devagents.db') {
   } catch {
     /* already there */
   }
+  // 0.2.0: OAuth state rows also carry GitHub connects (bound to an account).
+  for (const col of ['account_id TEXT', "kind TEXT NOT NULL DEFAULT 'signin'"]) {
+    try {
+      db.exec(`ALTER TABLE oauth_pending ADD COLUMN ${col}`);
+    } catch {
+      /* already there */
+    }
+  }
   return wrap(db);
 }
 
@@ -157,12 +176,26 @@ function wrap(db) {
     revokeToken: (accountId, prefix) => run('DELETE FROM tokens WHERE account_id = ? AND prefix = ?', accountId, prefix).changes,
 
     // OAuth state
-    addPending: (state, verifier, next) => run('INSERT INTO oauth_pending (state, verifier, next, created_at) VALUES (?, ?, ?, ?)', state, verifier, next ?? null, now()),
-    takePending(state) {
-      const p = one('SELECT * FROM oauth_pending WHERE state = ? AND created_at > ?', state, now() - 15 * 60_000);
+    addPending: (state, verifier, next, { accountId = null, kind = 'signin' } = {}) =>
+      run('INSERT INTO oauth_pending (state, verifier, next, created_at, account_id, kind) VALUES (?, ?, ?, ?, ?, ?)', state, verifier, next ?? null, now(), accountId, kind),
+    /** Single use, 15 minutes, and only for the flow that made it (a GitHub state is no sign-in state). */
+    takePending(state, kind = 'signin') {
+      const p = one('SELECT * FROM oauth_pending WHERE state = ? AND kind = ? AND created_at > ?', state, kind, now() - 15 * 60_000);
       run('DELETE FROM oauth_pending WHERE state = ? OR created_at < ?', state, now() - 15 * 60_000);
       return p;
     },
+
+    // GitHub connection (tokens arrive already wrapped with the KEK)
+    github: (accountId) => one('SELECT * FROM github_connections WHERE account_id = ?', accountId),
+    saveGithub: (accountId, { githubId, login, access, refresh, accessExpiresAt, refreshExpiresAt }) =>
+      run(
+        `INSERT INTO github_connections (account_id, github_id, login, access, refresh, access_expires_at, refresh_expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(account_id) DO UPDATE SET github_id = excluded.github_id, login = excluded.login, access = excluded.access, refresh = excluded.refresh,
+           access_expires_at = excluded.access_expires_at, refresh_expires_at = excluded.refresh_expires_at, updated_at = excluded.updated_at,
+           created_at = CASE WHEN github_connections.github_id = excluded.github_id THEN github_connections.created_at ELSE excluded.created_at END`,
+        accountId, githubId, login, access, refresh ?? null, accessExpiresAt ?? null, refreshExpiresAt ?? null, now(), now(),
+      ),
+    dropGithub: (accountId) => run('DELETE FROM github_connections WHERE account_id = ?', accountId).changes,
 
     // runs
     createRun({ accountId, kind, title, input }) {

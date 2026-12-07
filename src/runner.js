@@ -9,7 +9,7 @@ import { scrub } from './github.js';
 export const KINDS = ['build', 'code', 'secure'];
 const ENGINES = { build: runBuild, code: runCode, secure: runSecure };
 
-export function createRunner({ db, ai, kek, library, hooks, publicUrl, env = process.env, log = console.log }) {
+export function createRunner({ db, ai, kek, library, hooks, github, publicUrl, env = process.env, log = console.log }) {
   const concurrency = Number(env.RUN_CONCURRENCY) || 2;
   const freePerDay = Number(env.FREE_RUNS_PER_DAY ?? 5);
   const secrets = new Map(); // runId -> GitHub token, memory only
@@ -27,8 +27,19 @@ export function createRunner({ db, ai, kek, library, hooks, publicUrl, env = pro
     const run = db.run(id);
     if (!run || run.status !== 'queued') return;
     const account = db.account(run.account_id);
-    const token = secrets.get(id) ?? null;
+    let token = secrets.get(id) ?? null;
     secrets.delete(id);
+    // No token sent with the run: use the account's GitHub connection (refreshed here).
+    let connection = null;
+    let connectNote = null;
+    if (!token && run.kind !== 'build' && github) {
+      try {
+        connection = await github.tokenFor(account.id);
+        token = connection?.token ?? null;
+      } catch (e) {
+        connectNote = e.message;
+      }
+    }
     const journal = (line) => db.appendJournal(id, `${new Date().toISOString().slice(11, 19)} ${scrub(line, token)}\n`);
     const userKey = unwrapKey(kek, account.id, account.c0mpute_key);
     const houseAllowed = db.houseRunsToday(account.id) < freePerDay;
@@ -48,6 +59,8 @@ export function createRunner({ db, ai, kek, library, hooks, publicUrl, env = pro
     });
     db.setRun(id, { status: 'running' });
     journal(`${run.kind} run started; models: ${userKey ? 'your c0mpute balance first' : 'no c0mpute key'}${houseAllowed ? `, free tier available (${freePerDay}/day)` : ', free tier used up today'}`);
+    if (connection) journal(`GitHub: using your connection (@${connection.login})`);
+    else if (connectNote) journal(`GitHub: ${connectNote}; continuing without it`);
     try {
       const output = await ENGINES[run.kind]({
         run: { ...run, input: { ...run.input, token } },
@@ -63,7 +76,11 @@ export function createRunner({ db, ai, kek, library, hooks, publicUrl, env = pro
       journal('done');
       await emit(account.id, 'run.completed', { run: id, kind: run.kind, status: 'done', url: `${publicUrl}/runs/${id}` });
     } catch (e) {
-      const message = scrub(e.message || String(e), token).slice(0, 1000);
+      let message = scrub(e.message || String(e), token).slice(0, 1000);
+      // The GitHub App only reaches repositories it is installed on.
+      if (connection && /git push failed|refused the pull request \((403|404)\)|not accessible by integration/i.test(message)) {
+        message += ` | dev.agents is not installed on that repository (or @${connection.login} cannot write to it).${github.installUrl ? ` Install it: ${github.installUrl}` : ''}`;
+      }
       db.setRun(id, { status: 'failed', error: message, ...(e.topUp ? { output: { top_up_url: e.topUp } } : {}) });
       journal(`failed: ${message}`);
       await emit(account.id, 'run.completed', { run: id, kind: run.kind, status: 'failed', error: message, url: `${publicUrl}/runs/${id}` });

@@ -3,8 +3,9 @@
 //   devagents login --token dak_...        save your API token
 //   devagents agents search <q> | load <id>
 //   devagents build "<prompt>" [--agent id] [--wait]
-//   devagents code <owner/repo> "<task>" [--github-token t] [--base b] [--agent id] [--wait]
-//   devagents secure <owner/repo> [--github-token t] [--max-fixes n] [--fix-severity high] [--wait]
+//   devagents connect github | github | disconnect github   GitHub over OAuth (PKCE), no pasted tokens
+//   devagents code <owner/repo> "<task>" [--base b] [--agent id] [--wait]
+//   devagents secure <owner/repo> [--max-fixes n] [--fix-severity high] [--wait]
 //   devagents runs | run <id> [--follow]
 //   devagents webhooks ls | add <url> [--events a,b] | rm <id> | test <id>
 //   devagents mcp                           stdio MCP server (bridges to the hosted one)
@@ -15,7 +16,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import readline from 'node:readline';
 
-const VERSION = '0.1.2';
+const VERSION = '0.2.0';
 const CONF_DIR = path.join(process.env.XDG_CONFIG_HOME || path.join(homedir(), '.config'), 'devagents');
 const CONF = path.join(CONF_DIR, 'config.json');
 
@@ -93,6 +94,41 @@ async function follow(id, f) {
     }
     await sleep(3000);
   }
+}
+
+function openBrowser(url) {
+  const [cmd, args] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url.replace(/&/g, '^&')]] : ['xdg-open', [url]];
+  try {
+    const p = spawn(cmd, args, { stdio: 'ignore', detached: true });
+    p.on('error', () => {});
+    p.unref();
+  } catch {
+    /* the URL is printed either way */
+  }
+}
+
+// Connect GitHub: the server starts an authorization-code + PKCE flow bound to this
+// account, the browser finishes it at GitHub, and we wait for the connection to appear.
+async function connectGithub(f) {
+  const before = await api('GET', '/api/v1/github', undefined, f);
+  if (before.connected && !f.force) {
+    out(`GitHub is already connected as @${before.login} (use --force to connect again).${before.install_url ? `\nChoose repositories: ${before.install_url}` : ''}`);
+    return;
+  }
+  const s = await api('POST', '/api/v1/github/oauth/start', {}, f);
+  console.error(`Open this URL to connect GitHub:\n\n  ${s.authorize_url}\n`);
+  if (!f['no-open']) openBrowser(s.authorize_url);
+  console.error('Waiting for GitHub (Ctrl-C to stop)...');
+  const deadline = Date.now() + (s.expires_in || 900) * 1000;
+  while (Date.now() < deadline) {
+    await sleep(2500);
+    const st = await api('GET', '/api/v1/github', undefined, f).catch(() => null);
+    if (st?.connected && (!before.connected || st.login !== before.login || (st.updated_at ?? 0) >= s.started_at)) {
+      out(`GitHub connected as @${st.login}.${st.install_url ? `\nPull requests open on the repositories dev.agents is installed on: ${st.install_url}` : ''}`);
+      return;
+    }
+  }
+  die('timed out waiting for GitHub; run `devagents connect github` again');
 }
 
 async function started(data, f) {
@@ -193,20 +229,24 @@ const HELP = `devagents ${VERSION}: dev.agents from the terminal (https://dev.ag
   whoami                           account, c0mpute balance, free runs left
   agents search <query> [--kind agent|skill|command] [--limit n]
   agents load <id>                 print an agent's or skill's instructions
+  connect github [--no-open]       connect GitHub (OAuth + PKCE in your browser), once per account
+  github                           GitHub connection status
+  disconnect github                remove the connection and revoke it at GitHub
   build "<prompt>" [--agent id] [--wait]
-  code <owner/repo> "<task>" [--github-token t] [--base branch] [--agent id] [--wait]
-  secure <owner/repo> [--github-token t] [--max-fixes n] [--fix-severity critical|high|medium] [--wait]
+  code <owner/repo> "<task>" [--base branch] [--agent id] [--wait]
+  secure <owner/repo> [--max-fixes n] [--fix-severity critical|high|medium] [--wait]
   runs                             your recent runs
   run <id> [--follow]              one run (follow streams its transcript)
   webhooks ls | add <url> [--events run.completed,pr.opened,finding.created] | rm <id> | test <id>
   mcp                              stdio MCP server (Claude Code, Cursor, moshcode)
   publisher [--once]               node operators: publish queued builds to c0mpute hosting
 
-Env: DEVAGENTS_TOKEN, DEVAGENTS_URL, GITHUB_TOKEN (used for code/secure when --github-token is not given).`;
+Env: DEVAGENTS_TOKEN, DEVAGENTS_URL. Pull requests use the account's GitHub connection (devagents connect github).`;
 
 const { pos, flags } = parseArgs(process.argv.slice(2));
 const [cmd, ...rest] = pos;
-const gh = () => flags['github-token'] || process.env.GITHUB_TOKEN || undefined;
+// Runs use the account's GitHub connection. --github-token still overrides it for one run (CI).
+const gh = () => (typeof flags['github-token'] === 'string' ? flags['github-token'] : undefined);
 
 try {
   switch (cmd) {
@@ -221,6 +261,17 @@ try {
     }
     case 'whoami':
       out(await api('GET', '/api/v1/me', undefined, flags));
+      break;
+    case 'connect':
+      if (rest[0] !== 'github') die('usage: devagents connect github');
+      await connectGithub(flags);
+      break;
+    case 'github':
+      out(await api('GET', '/api/v1/github', undefined, flags));
+      break;
+    case 'disconnect':
+      if (rest[0] !== 'github') die('usage: devagents disconnect github');
+      out(await api('DELETE', '/api/v1/github', undefined, flags));
       break;
     case 'agents': {
       const [sub, ...q] = rest;

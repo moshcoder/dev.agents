@@ -48,12 +48,12 @@ export function buildMcpServer({ account, library, runner, db, publicUrl, view }
   }, guard(({ prompt, agent }) => started(runner.start({ accountId: needAccount().id, kind: 'build', title: prompt.slice(0, 100), input: { prompt, agent } }))));
 
   server.registerTool('code_task', {
-    description: 'Run a planner + parallel coder agents on a GitHub repo. With a GitHub token the result is a branch + pull request.',
-    inputSchema: { repo: z.string().describe('owner/name'), task: z.string().min(4).max(6000), github_token: z.string().optional(), base: z.string().optional(), agent: z.string().optional() },
+    description: 'Run a planner + parallel coder agents on a GitHub repo. With GitHub connected to the account (devagents connect github, or the Account page) the result is a branch + pull request; otherwise a diff.',
+    inputSchema: { repo: z.string().describe('owner/name'), task: z.string().min(4).max(6000), github_token: z.string().optional().describe('Not needed when GitHub is connected to the account'), base: z.string().optional(), agent: z.string().optional() },
   }, guard(({ repo, task, github_token, base, agent }) => started(runner.start({ accountId: needAccount().id, kind: 'code', title: `${repo}: ${task.slice(0, 80)}`, input: { repo, task, base, agent, needs_token: !!github_token }, token: github_token }))));
 
   server.registerTool('secure_scan', {
-    description: 'Scan a GitHub repo for vulnerabilities (ThreatCrush), let a fix agent patch critical/high findings, re-scan, and open a PR when a GitHub token is given.',
+    description: 'Scan a GitHub repo for vulnerabilities (ThreatCrush), let a fix agent patch critical/high findings, re-scan, and open a PR when GitHub is connected to the account (devagents connect github, or the Account page).',
     inputSchema: { repo: z.string(), github_token: z.string().optional(), fix_severity: z.enum(['critical', 'high', 'medium']).optional(), max_fixes: z.number().int().min(0).max(10).optional() },
   }, guard(({ repo, github_token, fix_severity, max_fixes }) => started(runner.start({ accountId: needAccount().id, kind: 'secure', title: `secure ${repo}`, input: { repo, fix_severity, max_fixes, needs_token: !!github_token }, token: github_token }))));
 
